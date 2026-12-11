@@ -590,25 +590,27 @@ public class MainActivity extends Activity {
         dialog.setContentView(root);
         final int[] retryCount = {0};
         final int[] resumePosition = {0};
-        final Runnable[] idleDisconnect = {null};
-
-        Runnable cancelIdleDisconnect = () -> {
-            if (idleDisconnect[0] != null) playerHandler.removeCallbacks(idleDisconnect[0]);
-            idleDisconnect[0] = null;
-        };
-        Runnable scheduleIdleDisconnect = () -> {
-            cancelIdleDisconnect.run();
-            idleDisconnect[0] = () -> {
-                if (dialog.isShowing() && !video.isPlaying()) {
+        final long[] idleSince = {0L};
+        final Runnable[] idleMonitor = {null};
+        idleMonitor[0] = () -> {
+            if (!dialog.isShowing()) return;
+            if (video.isPlaying()) {
+                idleSince[0] = 0L;
+            } else {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (idleSince[0] == 0L) idleSince[0] = now;
+                if (now - idleSince[0] >= 10 * 60 * 1000L) {
                     video.stopPlayback();
                     dialog.dismiss();
+                    return;
                 }
-            };
-            playerHandler.postDelayed(idleDisconnect[0], 10 * 60 * 1000L);
+            }
+            playerHandler.postDelayed(idleMonitor[0], 15000L);
         };
 
         dialog.setOnDismissListener(d -> {
-            cancelIdleDisconnect.run();
+            playerHandler.removeCallbacks(idleMonitor[0]);
+            playerHandler.removeCallbacksAndMessages(null);
             video.stopPlayback();
         });
         dialog.show();
@@ -641,11 +643,9 @@ public class MainActivity extends Activity {
             errorMessage.setVisibility(View.GONE);
             retryButton.setVisibility(View.GONE);
             video.start();
-            cancelIdleDisconnect.run();
+            idleSince[0] = 0L;
             retryCount[0] = 0;
         });
-
-        video.setOnCompletionListener(player -> scheduleIdleDisconnect.run());
 
         video.setOnErrorListener((player, what, extra) -> {
             // Diagnostic details remain in Logcat only; no technical code is shown to users.
@@ -664,6 +664,7 @@ public class MainActivity extends Activity {
             return true;
         });
         startPlayback.run();
+        playerHandler.postDelayed(idleMonitor[0], 15000L);
     }
 
     private void showImageInApp(String title, String url) {
