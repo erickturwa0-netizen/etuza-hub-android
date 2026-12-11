@@ -1,0 +1,48 @@
+name: Build ETUZA HUB Rust Android libraries
+
+on:
+  push:
+    branches:
+      - feature/rust-telegram-engine-foundation
+    paths:
+      - "rust-engine/**"
+      - "app/src/main/java/com/etuza/hub/TelegramRust.java"
+      - ".github/workflows/rust-android.yml"
+  pull_request:
+    paths:
+      - "rust-engine/**"
+      - "app/src/main/java/com/etuza/hub/TelegramRust.java"
+      - ".github/workflows/rust-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android NDK
+        uses: android-actions/setup-android@v3
+      - name: Install Rust targets and cargo-ndk
+        run: |
+          rustup toolchain install stable
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi
+          cargo install cargo-ndk --locked
+      - name: Build Rust libraries for Android
+        working-directory: rust-engine
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../app/src/main/jniLibs build --release
+      - name: Upload Android Rust libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: etuza-hub-rust-android-libs
+          path: app/src/main/jniLibs/
+          if-no-files-found: error
