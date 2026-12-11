@@ -14,6 +14,7 @@ android {
         versionName '1.0.0'
         // Set this after the HUB API routes are implemented in the admin backend.
         buildConfigField 'String', 'HUB_API_BASE_URL', '"https://vfdiuratrukfsubwldaq.supabase.co/functions/v1/hub-api"'
+        buildConfigField 'String', 'HUB_API_KEY', '"sb_publishable_t_cOZ0Z0Z9QlIRQF-2YaLA_xJvLHxc8"'
     }
 
     buildFeatures {
