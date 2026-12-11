@@ -17,14 +17,6 @@ android {
         buildConfigField 'String', 'HUB_API_KEY', '"sb_publishable_t_cOZ0Z0Z9QlIRQF-2YaLA_xJvLHxc8"'
     }
 
-    dependencies {
-        def media3Version = '1.11.1'
-        implementation "androidx.media3:media3-exoplayer:$media3Version"
-        implementation "androidx.media3:media3-ui:$media3Version"
-        implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
-        implementation "androidx.media3:media3-exoplayer-dash:$media3Version"
-    }
-
     buildFeatures {
         buildConfig true
     }
@@ -55,4 +47,12 @@ android {
             }
         }
     }
+}
+
+dependencies {
+    def media3Version = '1.11.1'
+    implementation "androidx.media3:media3-exoplayer:$media3Version"
+    implementation "androidx.media3:media3-ui:$media3Version"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
+    implementation "androidx.media3:media3-exoplayer-dash:$media3Version"
 }
