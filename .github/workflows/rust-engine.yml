@@ -1,0 +1,35 @@
+name: Test ETUZA HUB Rust Engine
+
+on:
+  push:
+    branches:
+      - main
+      - feature/rust-telegram-engine-foundation
+    paths:
+      - "rust-engine/**"
+      - ".github/workflows/rust-engine.yml"
+  pull_request:
+    paths:
+      - "rust-engine/**"
+      - ".github/workflows/rust-engine.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust-engine
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Run formatter check
+        run: cargo fmt --all -- --check
+      - name: Run tests
+        run: cargo test --locked
+      - name: Build library
+        run: cargo build --locked --release
