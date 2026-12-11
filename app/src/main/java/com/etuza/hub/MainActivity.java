@@ -728,7 +728,7 @@ public class MainActivity extends Activity {
             .setBufferDurationsMs(15000, 60000, 1500, 3000)
             .build();
         ExoPlayer player = new ExoPlayer.Builder(this)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(new ChunkedHttpDataSource.Factory(httpFactory)))
             .setLoadControl(loadControl)
             .build();
         MediaItem.Builder mediaItemBuilder = new MediaItem.Builder().setUri(url);
