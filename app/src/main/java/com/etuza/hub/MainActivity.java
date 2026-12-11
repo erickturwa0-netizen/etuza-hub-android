@@ -235,8 +235,8 @@ public class MainActivity extends Activity {
         appName.setTypeface(null, 1);
         box.addView(appName);
         TextView details = new TextView(this);
-        details.setText("Toleo: v" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\\n" +
-            "Kifaa: " + shortDevice + "\\n" +
+        details.setText("Toleo: v" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n" +
+            "Kifaa: " + shortDevice + "\n" +
             "Access: " + ((token != null && !token.isEmpty()) ? "Imethibitishwa" : "Haijawekwa"));
         details.setTextColor(muted);
         details.setTextSize(13);
@@ -264,7 +264,7 @@ public class MainActivity extends Activity {
             if (item == null) continue;
             output.append("[").append(item.optString("time")).append("] ")
                 .append(item.optString("level")).append("  ")
-                .append(item.optString("message")).append("\\n\\n");
+                .append(item.optString("message")).append("\n\n");
         }
         if (output.length() == 0) output.append("Hakuna logs bado. Matukio ya app yataonekana hapa.");
         TextView content = new TextView(this);
