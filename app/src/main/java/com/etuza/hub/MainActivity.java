@@ -250,7 +250,7 @@ public class MainActivity extends Activity {
                         String token = result.optString("deviceToken", "");
                         if (!token.isEmpty()) SecureTokenStore.save(this, token);
                         String remaining = result.optString("remainingText", "");
-                        status.setText(remaining.isEmpty() ? "Access imethibitishwa" : "Access: " + remaining imebaki");
+                        status.setText(remaining.isEmpty() ? "Access imethibitishwa" : "Access: " + remaining + " imebaki");
                         if (savedToken == null && !remaining.isEmpty()) toast("Access imeruhusiwa. Muda uliobaki: " + remaining);
                         performAction(item, result);
                     } else if (savedToken != null && needsCode) {
