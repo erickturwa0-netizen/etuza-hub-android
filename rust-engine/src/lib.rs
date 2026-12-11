@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 //! ETUZA HUB Rust engine foundation.
 //!
 //! The public-preview parser works without a Telegram user login. The Android
@@ -12,7 +10,7 @@ use scraper::{Html, Selector};
 
 /// JNI entry point used by the Android Java client. Returns a JSON object
 /// describing a parsed public Telegram post, or an error field.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_etuza_hub_TelegramRust_parsePublicPostUrl(
     mut env: jni::JNIEnv,
     _class: jni::objects::JClass,
