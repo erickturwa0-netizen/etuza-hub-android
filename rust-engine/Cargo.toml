@@ -1,6 +1,6 @@
 [package]
 name = "etuza-hub-rust-engine"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Rust core for resolving public Telegram post references in ETUZA HUB"
 license = "MIT"
@@ -10,3 +10,4 @@ name = "etuza_hub_engine"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
+scraper = "0.22"
