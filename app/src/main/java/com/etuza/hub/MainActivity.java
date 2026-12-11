@@ -568,11 +568,12 @@ public class MainActivity extends Activity {
         String imageUrl = authorization.optString("imageUrl", "");
         String download = authorization.optString("downloadUrl", "");
         String stream = authorization.optString("streamUrl", "");
+        String mimeType = authorization.optString("mimeType", item.optString("mimeType", ""));
 
         if ("image".equalsIgnoreCase(type) && !imageUrl.isEmpty()) {
             showImageInApp(item.optString("title", "ETUZA HUB image"), imageUrl);
         } else if ("movie".equalsIgnoreCase(type) && !stream.isEmpty()) {
-            playVideoInApp(item.optString("title", "ETUZA HUB video"), stream);
+            playVideoInApp(item.optString("title", "ETUZA HUB video"), stream, mimeType);
         } else if ("file".equalsIgnoreCase(type) && !download.isEmpty()) {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(download));
             req.setTitle(item.optString("title", "ETUZA HUB download"));
@@ -678,7 +679,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void playVideoInApp(String title, String url) {
+    private void playVideoInApp(String title, String url, String mimeType) {
         addLog("INFO", "Media3 player imefunguliwa");
         if (url == null || !url.startsWith("https://")) {
             toast("Video link si salama au haipo.");
@@ -730,6 +731,12 @@ public class MainActivity extends Activity {
             .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
             .setLoadControl(loadControl)
             .build();
+        MediaItem.Builder mediaItemBuilder = new MediaItem.Builder().setUri(url);
+        if (mimeType != null && !mimeType.trim().isEmpty() &&
+                !"application/octet-stream".equalsIgnoreCase(mimeType.trim())) {
+            mediaItemBuilder.setMimeType(mimeType.trim());
+        }
+        MediaItem mediaItem = mediaItemBuilder.build();
         playerView.setPlayer(player);
 
         dialog.setContentView(root);
@@ -768,7 +775,7 @@ public class MainActivity extends Activity {
             if (!dialog.isShowing()) return;
             errorMessage.setVisibility(View.GONE);
             retryButton.setVisibility(View.GONE);
-            player.setMediaItem(MediaItem.fromUri(url));
+            player.setMediaItem(mediaItem);
             player.prepare();
             if (resumePosition[0] > 0L) player.seekTo(resumePosition[0]);
             player.play();
