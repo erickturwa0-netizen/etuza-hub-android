@@ -8,8 +8,17 @@ import org.json.JSONObject;
  * The Rust parser does not contain Telegram credentials or session data.
  */
 public final class TelegramRust {
+    private static final boolean NATIVE_LOADED;
+
     static {
-        System.loadLibrary("etuza_hub_engine");
+        boolean loaded;
+        try {
+            System.loadLibrary("etuza_hub_engine");
+            loaded = true;
+        } catch (UnsatisfiedLinkError error) {
+            loaded = false;
+        }
+        NATIVE_LOADED = loaded;
     }
 
     private TelegramRust() {}
@@ -17,15 +26,20 @@ public final class TelegramRust {
     private static native String parsePublicPostUrl(String url);
 
     public static JSONObject parse(String url) {
+        if (!NATIVE_LOADED) return error("native_engine_unavailable");
         try {
             return new JSONObject(parsePublicPostUrl(url));
         } catch (Exception e) {
-            JSONObject error = new JSONObject();
-            try {
-                error.put("ok", false);
-                error.put("error", "native_engine_unavailable");
-            } catch (Exception ignored) {}
-            return error;
+            return error("invalid_telegram_link");
         }
+    }
+
+    private static JSONObject error(String code) {
+        JSONObject result = new JSONObject();
+        try {
+            result.put("ok", false);
+            result.put("error", code);
+        } catch (Exception ignored) {}
+        return result;
     }
 }
