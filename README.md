@@ -40,7 +40,9 @@ The app and admin panel share the same Supabase project and admin sign-in, but H
 
 ## Supported content
 
-The admin can upload files or import an authorized Telegram post from the connected admin account. Imported videos are played in an in-app player, images open in an in-app image viewer, and documents (APK, ZIP, PDF, etc.) are downloaded after access verification. Telegram credentials and the Telegram session stay on the backend and are never included in the APK. Media is stored in the private Supabase Storage bucket; after the access-code check, the app receives a short-lived signed URL and downloads/streams directly from Storage to the user device. The one-time Telegram import runs on the backend. Very large files may be limited by the current Storage plan.
+For Telegram posts, the admin imports only the public post link and metadata (title, caption, MIME/type, and optional cover URL). The video, photo, or document itself stays on Telegram; the Telegram import endpoint does not download it or upload it to Supabase Storage. After access-code verification, the Android app displays Telegram's official post embed in a WebView. The WebView requests the post/media directly from Telegram using the user's phone connection, not through a media proxy hosted by ETUZA HUB. Telegram's official post embed supports public groups and channels; private-channel posts are not supported by this public embed flow. A post's embedded controls determine whether Telegram exposes inline playback or a file-opening/download action.
+
+Optional admin cover images may be stored in the public `hub-covers` bucket. The existing manual-upload feature for non-Telegram content can still use private `hub-media` storage. Telegram API credentials and the Telegram session stay server-side and are never included in the APK.
 
 ## Android compatibility
 
