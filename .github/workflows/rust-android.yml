@@ -6,7 +6,11 @@ on:
       - feature/rust-telegram-engine-foundation
     paths:
       - "rust-engine/**"
-      - "app/src/main/java/com/etuza/hub/TelegramRust.java"
+      - "app/src/main/java/com/etuza/hub/**"
+      - "app/build.gradle"
+      - "app/src/main/AndroidManifest.xml"
+      - "build.gradle"
+      - "settings.gradle"
       - ".github/workflows/rust-android.yml"
   pull_request:
     paths:
@@ -44,6 +48,14 @@ jobs:
         working-directory: rust-engine
         run: |
           cargo ndk -t arm64-v8a -t armeabi-v7a -o ../app/src/main/jniLibs build --release
+      - name: Install Android build platform
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Compile ETUZA HUB debug APK
+        run: gradle --no-daemon :app:assembleDebug
       - name: Upload Android Rust libraries
         uses: actions/upload-artifact@v4
         with:
