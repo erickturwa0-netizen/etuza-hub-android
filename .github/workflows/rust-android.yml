@@ -56,6 +56,12 @@ jobs:
           gradle-version: "8.9"
       - name: Compile ETUZA HUB debug APK
         run: gradle --no-daemon :app:assembleDebug
+      - name: Upload debug APK for device testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: etuza-hub-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
       - name: Upload Android Rust libraries
         uses: actions/upload-artifact@v4
         with:
