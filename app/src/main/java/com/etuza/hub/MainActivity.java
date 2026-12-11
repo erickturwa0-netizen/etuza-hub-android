@@ -3,6 +3,7 @@ package com.etuza.hub;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -176,7 +177,9 @@ public class MainActivity extends Activity {
             card.addView(detail);
 
             Button play = new Button(this);
-            play.setText(item.optString("type", "").equalsIgnoreCase("file") ? "PAKUA" : "CHEZA / PAKUA");
+            String itemType = item.optString("type", "");
+            play.setText(itemType.equalsIgnoreCase("file") ? "PAKUA"
+                : itemType.equalsIgnoreCase("image") ? "TAZAMA PICHA" : "CHEZA VIDEO");
             play.setTextColor(white);
             play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
             card.addView(play);
@@ -272,22 +275,136 @@ public class MainActivity extends Activity {
     }
 
     private void performAction(JSONObject item, JSONObject authorization) {
+        String type = item.optString("type", "");
+        String imageUrl = authorization.optString("imageUrl", "");
         String download = authorization.optString("downloadUrl", "");
         String stream = authorization.optString("streamUrl", "");
-        if (!stream.isEmpty()) {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(stream))); }
-            catch (Exception e) { toast("Haiwezi kufungua video hii."); }
+
+        if ("image".equalsIgnoreCase(type) && !imageUrl.isEmpty()) {
+            showImageInApp(item.optString("title", "ETUZA HUB image"), imageUrl);
+        } else if ("movie".equalsIgnoreCase(type) && !stream.isEmpty()) {
+            playVideoInApp(item.optString("title", "ETUZA HUB video"), stream);
         } else if (!download.isEmpty()) {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(download));
             req.setTitle(item.optString("title", "ETUZA HUB download"));
             req.setDescription("Inapakua kutoka ETUZA HUB");
+            String mimeType = authorization.optString("mimeType", "");
+            if (!mimeType.isEmpty()) req.setMimeType(mimeType);
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName(item.optString("title", "etuza-file")));
+            String fileName = authorization.optString("fileName", "");
+            if (fileName.isEmpty()) fileName = safeName(item.optString("title", "etuza-file"));
+            else fileName = safeName(fileName);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(req);
             toast("Download imeanza.");
         } else {
-            toast("Link ya stream au download haijawekwa na admin.");
+            toast("Media link haijapatikana baada ya kuthibitisha access.");
         }
+    }
+
+    private void playVideoInApp(String title, String url) {
+        if (url == null || !url.startsWith("https://")) {
+            toast("Video link si salama au haipo.");
+            return;
+        }
+        Dialog dialog = new Dialog(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(12), dp(12), dp(12));
+        root.setBackgroundColor(Color.BLACK);
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(white);
+        heading.setTextSize(16);
+        heading.setPadding(0, 0, 0, dp(10));
+        root.addView(heading);
+
+        VideoView video = new VideoView(this);
+        root.addView(video, new LinearLayout.LayoutParams(-1, dp(230)));
+        dialog.setContentView(root);
+        dialog.setOnDismissListener(d -> video.stopPlayback());
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(-1, -2);
+        }
+
+        MediaController controls = new MediaController(this);
+        controls.setAnchorView(video);
+        video.setMediaController(controls);
+        video.setVideoURI(Uri.parse(url));
+        video.setOnPreparedListener(player -> {
+            player.setOnVideoSizeChangedListener((mp, width, height) -> controls.setAnchorView(video));
+            video.start();
+        });
+        video.setOnErrorListener((player, what, extra) -> {
+            toast("Video imeshindwa kucheza. Jaribu tena au hakikisha format inasaidiwa.");
+            dialog.dismiss();
+            return true;
+        });
+    }
+
+    private void showImageInApp(String title, String url) {
+        if (url == null || !url.startsWith("https://")) {
+            toast("Picha link si salama au haipo.");
+            return;
+        }
+        Dialog dialog = new Dialog(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(12), dp(12), dp(12));
+        root.setBackgroundColor(bg);
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(white);
+        heading.setTextSize(16);
+        heading.setPadding(0, 0, 0, dp(10));
+        root.addView(heading);
+
+        ProgressBar progress = new ProgressBar(this);
+        root.addView(progress, new LinearLayout.LayoutParams(-2, dp(48)));
+
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setAdjustViewBounds(true);
+        image.setMinimumHeight(dp(220));
+        root.addView(image, new LinearLayout.LayoutParams(-1, dp(380)));
+
+        dialog.setContentView(root);
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(-1, -2);
+        }
+
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(20000);
+                connection.setRequestProperty("Accept", "image/*");
+                Bitmap bitmap = BitmapFactory.decodeStream(connection.getInputStream());
+                if (bitmap == null) throw new IOException("Invalid image");
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        progress.setVisibility(View.GONE);
+                        image.setImageBitmap(bitmap);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        dialog.dismiss();
+                        toast("Imeshindikana kupakia picha.");
+                    }
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
     }
 
     private void loadCover(String url, ImageView target) {
