@@ -1,10 +1,10 @@
 # ETUZA HUB Android
 
-Android client for ETUZA HUB. The app opens directly to Home; an access code is requested only when a user tries to play or download content.
+Android client for the ETUZA HUB module inside the ETUZA TUNNEL PLUS admin system. The app opens directly to Home; an access code is requested only when a user tries to play or download content.
 
-## Build
+## Build and releases
 
-The GitHub Actions workflow in `.github/workflows/release.yml` builds a signed APK when a version tag such as `v1.0.0` is pushed. It also supports manual runs from the Actions tab.
+The GitHub Actions workflow at `.github/workflows/release.yml` builds a signed APK on pushes to `main`, uploads it as a workflow artifact, and publishes a GitHub Release when a version tag such as `v1.0.0` is pushed. It also supports manual runs from Actions.
 
 Required repository Actions secrets:
 
@@ -13,56 +13,35 @@ Required repository Actions secrets:
 - `KEY_ALIAS`
 - `KEY_PASSWORD`
 
-Never commit the keystore, passwords, or local.properties.
+Never commit the keystore, passwords, or local.properties. Keep a secure backup of the exact signing keystore for all future app updates.
 
-## Backend integration contract
+## Backend
 
-The current admin website/backend must implement these HUB-only routes. These routes are intentionally namespaced under `/api/hub` so HUB records remain separate from ETUZA TUNNEL PLUS VPN records.
+The app uses the Supabase Edge Function:
 
-### GET /api/hub/content
+`https://vfdiuratrukfsubwldaq.supabase.co/functions/v1/hub-api`
 
-Returns public catalogue metadata (no access code required):
+- `GET /catalog` returns published metadata only (title, description, type, cover image). It does not expose media URLs.
+- `POST /verify` checks the access code, content ID and device ID. Only after a successful check does it return a short-lived media URL and remaining access time.
 
-```json
-{
-  "items": [
-    {
-      "id": "content-id",
-      "title": "Movie or file title",
-      "description": "Description",
-      "type": "movie",
-      "streamUrl": "https://authorized-stream-url",
-      "downloadUrl": "https://authorized-download-url"
-    }
-  ]
-}
-```
+Access codes are stored as SHA-256 hashes. The backend enforces code redemption deadline, duration, device limit, revocation, and a per-device failed-attempt limit. The same device can reuse its still-valid grant without resetting the expiry. Media uploaded to the private `hub-media` bucket is returned using a short-lived signed URL.
 
-### POST /api/hub/access/verify
+## Admin integration
 
-Request:
+The existing ETUZA TUNNEL PLUS admin website has a separate **ETUZA HUB** section. It uses separate tables and storage buckets from VPN data:
 
-```json
-{
-  "code": "USER-CODE",
-  "contentId": "content-id",
-  "deviceId": "app-generated-device-id"
-}
-```
+- `hub_content`
+- `hub_access_codes`
+- `hub_device_access`
+- `hub-covers` (public cover images; admin-only upload)
+- `hub-media` (private uploaded media; admin-only upload)
 
-Successful response:
+The app and admin panel share the same Supabase project and admin sign-in, but HUB data is namespaced and separate from VPN tables. The backend API returns only the public catalogue until a code is verified.
 
-```json
-{
-  "valid": true,
-  "remainingText": "29 days"
-}
-```
+## Supported content
 
-Rejected requests should return HTTP 4xx and/or `{"valid":false,"message":"..."}`.
+The admin can upload files or attach external/Telegram URLs. External Telegram links are not guaranteed to support direct playback or seeking; use a direct media URL or upload to private Storage when seekable playback is required. Very large uploads may be limited by the Supabase Storage plan, so external hosting may be more suitable.
 
-The backend must enforce expiry, revocation, device limits, and access duration. Do not rely on client-side checks for authorization. Stream and download URLs must only be issued for content the admin is authorized to distribute. For Telegram-hosted video that needs seeking, the backend may need an authenticated HTTP Range streaming proxy.
+## Android compatibility
 
-## Current integration status
-
-This repository contains the first Android client scaffold and release workflow. The HUB API routes above still need to be implemented in the existing admin backend before live catalogue, access-code validation, and real playback/download can work. The app must not be released as production-ready until those routes are connected and tested.
+The app is native Java with no native CPU-specific libraries, so the APK is not restricted to ARMv7 or ARM64 by an NDK ABI split. Minimum Android version is Android 6.0 (API 23).
