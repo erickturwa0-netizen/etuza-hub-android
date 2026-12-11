@@ -578,8 +578,8 @@ public class MainActivity extends Activity {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(download));
             req.setTitle(item.optString("title", "ETUZA HUB download"));
             req.setDescription("Inapakua kutoka ETUZA HUB");
-            String mimeType = authorization.optString("mimeType", "");
-            if (!mimeType.isEmpty()) req.setMimeType(mimeType);
+            String downloadMimeType = authorization.optString("mimeType", "");
+            if (!downloadMimeType.isEmpty()) req.setMimeType(downloadMimeType);
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             String fileName = authorization.optString("fileName", "");
             if (fileName.isEmpty()) fileName = safeName(item.optString("title", "etuza-file"));
@@ -800,7 +800,7 @@ public class MainActivity extends Activity {
             }
 
             @Override public void onPlayerError(PlaybackException error) {
-                addLog("WARNING", "Media3 playback error; code=" + error.errorCodeName + ", retry=" + retryCount[0]);
+                addLog("WARNING", "Media3 playback error; retry=" + retryCount[0]);
                 resumePosition[0] = Math.max(0L, player.getCurrentPosition());
                 if (retryCount[0] < 3) {
                     retryCount[0]++;
