@@ -101,8 +101,32 @@ public class MainActivity extends Activity {
         refresh.setTextSize(25);
         refresh.setGravity(Gravity.CENTER);
         refresh.setBackground(roundBg(panel, 18));
-        top.addView(refresh, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        LinearLayout.LayoutParams toolP = new LinearLayout.LayoutParams(dp(42), dp(42));
+        toolP.leftMargin = dp(6);
+        top.addView(refresh, toolP);
         refresh.setOnClickListener(v -> loadCatalog());
+
+        TextView logsButton = new TextView(this);
+        logsButton.setText("☷");
+        logsButton.setTextColor(white);
+        logsButton.setTextSize(21);
+        logsButton.setGravity(Gravity.CENTER);
+        logsButton.setBackground(roundBg(panel, 18));
+        LinearLayout.LayoutParams logsP = new LinearLayout.LayoutParams(dp(42), dp(42));
+        logsP.leftMargin = dp(6);
+        top.addView(logsButton, logsP);
+        logsButton.setOnClickListener(v -> showLogsDialog());
+
+        TextView profileButton = new TextView(this);
+        profileButton.setText("♙");
+        profileButton.setTextColor(white);
+        profileButton.setTextSize(22);
+        profileButton.setGravity(Gravity.CENTER);
+        profileButton.setBackground(roundBg(panel, 18));
+        LinearLayout.LayoutParams profileP = new LinearLayout.LayoutParams(dp(42), dp(42));
+        profileP.leftMargin = dp(6);
+        top.addView(profileButton, profileP);
+        profileButton.setOnClickListener(v -> showProfileDialog());
         TextView welcome = new TextView(this);
         welcome.setText("Gundua unachokipenda.");
         welcome.setTextColor(white);
@@ -181,6 +205,92 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private synchronized void addLog(String level, String message) {
+        try {
+            android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+            JSONArray logs = new JSONArray(prefs.getString("app_logs", "[]"));
+            JSONObject entry = new JSONObject();
+            entry.put("time", new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(new java.util.Date()));
+            entry.put("level", level);
+            entry.put("message", message);
+            logs.put(entry);
+            JSONArray trimmed = new JSONArray();
+            int start = Math.max(0, logs.length() - 150);
+            for (int i = start; i < logs.length(); i++) trimmed.put(logs.getJSONObject(i));
+            prefs.edit().putString("app_logs", trimmed.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private void showProfileDialog() {
+        String token = SecureTokenStore.get(this);
+        String shortDevice = deviceId == null ? "Haijapatikana" :
+            (deviceId.length() > 12 ? deviceId.substring(0, 8) + "…" + deviceId.substring(deviceId.length() - 4) : deviceId);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(8), dp(18), dp(8));
+        TextView appName = new TextView(this);
+        appName.setText("ETUZA HUB");
+        appName.setTextColor(white);
+        appName.setTextSize(20);
+        appName.setTypeface(null, 1);
+        box.addView(appName);
+        TextView details = new TextView(this);
+        details.setText("Toleo: v" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\\n" +
+            "Kifaa: " + shortDevice + "\\n" +
+            "Access: " + ((token != null && !token.isEmpty()) ? "Imethibitishwa" : "Haijawekwa"));
+        details.setTextColor(muted);
+        details.setTextSize(13);
+        details.setPadding(0, dp(10), 0, dp(12));
+        box.addView(details);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Profile")
+            .setView(box)
+            .setPositiveButton("Funga", null)
+            .setNeutralButton("Fungua Logs", (d, w) -> showLogsDialog())
+            .create();
+        dialog.show();
+    }
+
+    private void showLogsDialog() {
+        JSONArray logs;
+        try {
+            logs = new JSONArray(getPreferences(MODE_PRIVATE).getString("app_logs", "[]"));
+        } catch (Exception e) {
+            logs = new JSONArray();
+        }
+        StringBuilder output = new StringBuilder();
+        for (int i = logs.length() - 1; i >= 0; i--) {
+            JSONObject item = logs.optJSONObject(i);
+            if (item == null) continue;
+            output.append("[").append(item.optString("time")).append("] ")
+                .append(item.optString("level")).append("  ")
+                .append(item.optString("message")).append("\\n\\n");
+        }
+        if (output.length() == 0) output.append("Hakuna logs bado. Matukio ya app yataonekana hapa.");
+        TextView content = new TextView(this);
+        content.setText(output.toString());
+        content.setTextColor(white);
+        content.setTextSize(12);
+        content.setTypeface(android.graphics.Typeface.MONOSPACE);
+        content.setTextIsSelectable(true);
+        content.setPadding(dp(14), dp(12), dp(14), dp(12));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(bg);
+        scroll.addView(content);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("ETUZA HUB • Logs")
+            .setView(scroll)
+            .setPositiveButton("Funga", null)
+            .setNegativeButton("Futa Logs", (d, w) -> {
+                getPreferences(MODE_PRIVATE).edit().remove("app_logs").apply();
+                addLog("INFO", "Logs zimefutwa na mtumiaji");
+                toast("Logs zimefutwa.");
+            })
+            .create();
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, dp(520));
+    }
+
     private android.graphics.drawable.GradientDrawable roundBg(int color, int radius) {
         android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
         d.setColor(color);
@@ -217,6 +327,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadCatalog() {
+        addLog("INFO", "Inapakia catalog");
         status.setText("Inaunganisha na ETUZA HUB...");
         io.execute(() -> {
             try {
@@ -237,10 +348,12 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < arr.length(); i++) items.add(arr.getJSONObject(i));
                 runOnUiThread(() -> {
                     status.setText(items.size() + " items zinapatikana");
+                    addLog("SUCCESS", "Catalog imepakiwa; items=" + items.size());
                     renderItems("");
                 });
                 c.disconnect();
             } catch (Exception e) {
+                addLog("ERROR", "Catalog imeshindwa: " + e.getClass().getSimpleName());
                 runOnUiThread(() -> status.setText("Maudhui hayajapakiwa. Backend ya ETUZA HUB inahitaji kuunganishwa."));
             }
         });
@@ -386,6 +499,7 @@ public class MainActivity extends Activity {
     }
 
     private void verifyAccess(JSONObject item, String code, String savedToken) {
+        addLog("INFO", "Inathibitisha access ya content");
         status.setText("Inathibitisha access...");
         io.execute(() -> {
             HttpURLConnection c = null;
@@ -419,17 +533,20 @@ public class MainActivity extends Activity {
                         String remaining = result.optString("remainingText", "");
                         status.setText(remaining.isEmpty() ? "Access imethibitishwa" : "Access: " + remaining + " imebaki");
                         if (savedToken == null && !remaining.isEmpty()) toast("Access imeruhusiwa. Muda uliobaki: " + remaining);
+                        addLog("SUCCESS", "Access imethibitishwa");
                         performAction(item, result);
                     } else if (savedToken != null && needsCode) {
                         SecureTokenStore.clear(this);
                         status.setText("Access code inahitajika");
                         showCodeDialog(item, result.optString("message", "Muda wa access umeisha. Weka code mpya."));
                     } else {
+                        addLog("WARNING", "Access imekataliwa; HTTP=" + response);
                         status.setText("Access code haijakubaliwa");
                         toast(result.optString("message", "Access code haijakubaliwa."));
                     }
                 });
             } catch (Exception e) {
+                addLog("ERROR", "Access request imeshindwa: " + e.getClass().getSimpleName());
                 runOnUiThread(() -> {
                     status.setText("Imeshindikana kuthibitisha access.");
                     toast("Huduma ya access code haipatikani kwa sasa.");
@@ -461,6 +578,7 @@ public class MainActivity extends Activity {
             else fileName = safeName(fileName);
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(req);
+            addLog("INFO", "Download imeanzishwa");
             toast("Download imeanza.");
         } else if (!telegramPostUrl.isEmpty()) {
             showTelegramEmbed(item.optString("title", "ETUZA HUB"), telegramPostUrl);
@@ -554,6 +672,7 @@ public class MainActivity extends Activity {
     }
 
     private void playVideoInApp(String title, String url) {
+        addLog("INFO", "Video player imefunguliwa");
         if (url == null || !url.startsWith("https://")) {
             toast("Video link si salama au haipo.");
             return;
@@ -643,6 +762,7 @@ public class MainActivity extends Activity {
             errorMessage.setVisibility(View.GONE);
             retryButton.setVisibility(View.GONE);
             video.start();
+            addLog("SUCCESS", "Video imeanza kucheza");
             idleSince[0] = 0L;
             retryCount[0] = 0;
         });
@@ -650,14 +770,17 @@ public class MainActivity extends Activity {
         video.setOnErrorListener((player, what, extra) -> {
             // Diagnostic details remain in Logcat only; no technical code is shown to users.
             android.util.Log.w("ETUZA_HUB_VIDEO", "Playback error; retry=" + retryCount[0]);
+            addLog("WARNING", "Video playback error; retry=" + retryCount[0] + ", what=" + what + ", extra=" + extra);
             resumePosition[0] = Math.max(0, video.getCurrentPosition());
             if (retryCount[0] < 3) {
                 retryCount[0]++;
+                addLog("INFO", "Video retry " + retryCount[0] + "/3");
                 long delayMs = 1200L * retryCount[0];
                 playerHandler.postDelayed(() -> {
                     if (dialog.isShowing()) startPlayback.run();
                 }, delayMs);
             } else {
+                addLog("ERROR", "Video playback imeshindwa baada ya retries 3");
                 errorMessage.setVisibility(View.VISIBLE);
                 retryButton.setVisibility(View.VISIBLE);
             }
@@ -668,6 +791,7 @@ public class MainActivity extends Activity {
     }
 
     private void showImageInApp(String title, String url) {
+        addLog("INFO", "Image viewer imefunguliwa");
         if (url == null || !url.startsWith("https://")) {
             toast("Picha link si salama au haipo.");
             return;
