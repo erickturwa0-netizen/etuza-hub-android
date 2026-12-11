@@ -22,6 +22,13 @@ import android.widget.*;
 import android.webkit.WebView;
 import android.webkit.WebSettings;
 import android.webkit.WebViewClient;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.PlayerView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
@@ -43,6 +50,8 @@ public class MainActivity extends Activity {
     private LinearLayout categoryBar;
     private String selectedCategory = "all";
     private String deviceId;
+    private String lastActionContentId = "";
+    private long lastActionAt = 0L;
 
     private int bg = Color.rgb(10, 14, 24);
     private int panel = Color.rgb(22, 29, 44);
@@ -472,6 +481,14 @@ public class MainActivity extends Activity {
     }
 
     private void askForCode(JSONObject item) {
+        String contentId = item.optString("id", "");
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!contentId.isEmpty() && contentId.equals(lastActionContentId) && now - lastActionAt < 2500L) {
+            addLog("INFO", "Kitendo kilichojirudia kimepuuzwa");
+            return;
+        }
+        lastActionContentId = contentId;
+        lastActionAt = now;
         String savedToken = SecureTokenStore.get(this);
         if (savedToken != null && !savedToken.isEmpty()) {
             verifyAccess(item, "", savedToken);
@@ -672,11 +689,12 @@ public class MainActivity extends Activity {
     }
 
     private void playVideoInApp(String title, String url) {
-        addLog("INFO", "Video player imefunguliwa");
         if (url == null || !url.startsWith("https://")) {
             toast("Video link si salama au haipo.");
             return;
         }
+        addLog("INFO", "Video player imefunguliwa");
+
         Dialog dialog = new Dialog(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -690,8 +708,10 @@ public class MainActivity extends Activity {
         heading.setPadding(0, 0, 0, dp(10));
         root.addView(heading);
 
-        VideoView video = new VideoView(this);
-        root.addView(video, new LinearLayout.LayoutParams(-1, dp(230)));
+        PlayerView playerView = new PlayerView(this);
+        playerView.setBackgroundColor(Color.BLACK);
+        playerView.setUseController(true);
+        root.addView(playerView, new LinearLayout.LayoutParams(-1, dp(230)));
 
         TextView errorMessage = new TextView(this);
         errorMessage.setText("Video imeshindwa kupakia. Server ina watu wengi, jaribu tena baada ya sekunde chache.");
@@ -707,19 +727,33 @@ public class MainActivity extends Activity {
         root.addView(retryButton);
 
         dialog.setContentView(root);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(-1, -2);
+        }
+
+        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+            .setUserAgent("ETUZA HUB Android")
+            .setConnectTimeoutMs(20000)
+            .setReadTimeoutMs(30000)
+            .setAllowCrossProtocolRedirects(true);
+        ExoPlayer player = new ExoPlayer.Builder(this)
+            .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
+            .build();
+        playerView.setPlayer(player);
+
         final int[] retryCount = {0};
-        final int[] resumePosition = {0};
         final long[] idleSince = {0L};
+        final Runnable[] retryTask = {null};
         final Runnable[] idleMonitor = {null};
         idleMonitor[0] = () -> {
             if (!dialog.isShowing()) return;
-            if (video.isPlaying()) {
+            if (player.isPlaying()) {
                 idleSince[0] = 0L;
             } else {
                 long now = android.os.SystemClock.elapsedRealtime();
                 if (idleSince[0] == 0L) idleSince[0] = now;
                 if (now - idleSince[0] >= 10 * 60 * 1000L) {
-                    video.stopPlayback();
                     dialog.dismiss();
                     return;
                 }
@@ -727,10 +761,62 @@ public class MainActivity extends Activity {
             playerHandler.postDelayed(idleMonitor[0], 15000L);
         };
 
+        Runnable startPlayback = () -> {
+            if (!dialog.isShowing()) return;
+            errorMessage.setVisibility(View.GONE);
+            retryButton.setVisibility(View.GONE);
+            player.setMediaItem(MediaItem.fromUri(Uri.parse(url)));
+            player.prepare();
+            player.play();
+        };
+
+        player.addListener(new Player.Listener() {
+            @Override public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY) {
+                    errorMessage.setVisibility(View.GONE);
+                    retryButton.setVisibility(View.GONE);
+                    idleSince[0] = 0L;
+                    addLog("SUCCESS", "Video imeanza kucheza");
+                }
+            }
+
+            @Override public void onIsPlayingChanged(boolean isPlaying) {
+                if (isPlaying) idleSince[0] = 0L;
+            }
+
+            @Override public void onPlayerError(PlaybackException error) {
+                addLog("WARNING", "Video playback imeshindwa; engine=ExoPlayer, retry=" + retryCount[0]);
+                if (retryCount[0] < 3) {
+                    retryCount[0]++;
+                    addLog("INFO", "Video retry " + retryCount[0] + "/3");
+                    if (retryTask[0] != null) playerHandler.removeCallbacks(retryTask[0]);
+                    retryTask[0] = () -> {
+                        if (dialog.isShowing()) {
+                            player.stop();
+                            player.clearMediaItems();
+                            startPlayback.run();
+                        }
+                    };
+                    playerHandler.postDelayed(retryTask[0], 1500L * retryCount[0]);
+                } else {
+                    addLog("ERROR", "Video playback imeshindwa baada ya retries 3");
+                    errorMessage.setVisibility(View.VISIBLE);
+                    retryButton.setVisibility(View.VISIBLE);
+                }
+            }
+        });
+
+        retryButton.setOnClickListener(v -> {
+            retryCount[0] = 0;
+            if (retryTask[0] != null) playerHandler.removeCallbacks(retryTask[0]);
+            startPlayback.run();
+        });
+
         dialog.setOnDismissListener(d -> {
             playerHandler.removeCallbacks(idleMonitor[0]);
-            playerHandler.removeCallbacksAndMessages(null);
-            video.stopPlayback();
+            if (retryTask[0] != null) playerHandler.removeCallbacks(retryTask[0]);
+            playerView.setPlayer(null);
+            player.release();
         });
         dialog.show();
         if (dialog.getWindow() != null) {
@@ -738,54 +824,6 @@ public class MainActivity extends Activity {
             dialog.getWindow().setLayout(-1, -2);
         }
 
-        MediaController controls = new MediaController(this);
-        controls.setAnchorView(video);
-        video.setMediaController(controls);
-
-        Runnable startPlayback = () -> {
-            if (!dialog.isShowing()) return;
-            errorMessage.setVisibility(View.GONE);
-            retryButton.setVisibility(View.GONE);
-            video.setVideoURI(Uri.parse(url));
-        };
-
-        retryButton.setOnClickListener(v -> {
-            retryCount[0] = 0;
-            resumePosition[0] = 0;
-            startPlayback.run();
-        });
-
-        video.setOnPreparedListener(player -> {
-            player.setOnVideoSizeChangedListener((mp, width, height) -> controls.setAnchorView(video));
-            if (resumePosition[0] > 0) video.seekTo(resumePosition[0]);
-            resumePosition[0] = 0;
-            errorMessage.setVisibility(View.GONE);
-            retryButton.setVisibility(View.GONE);
-            video.start();
-            addLog("SUCCESS", "Video imeanza kucheza");
-            idleSince[0] = 0L;
-            retryCount[0] = 0;
-        });
-
-        video.setOnErrorListener((player, what, extra) -> {
-            // Diagnostic details remain in Logcat only; no technical code is shown to users.
-            android.util.Log.w("ETUZA_HUB_VIDEO", "Playback error; retry=" + retryCount[0]);
-            addLog("WARNING", "Video playback error; retry=" + retryCount[0] + ", what=" + what + ", extra=" + extra);
-            resumePosition[0] = Math.max(0, video.getCurrentPosition());
-            if (retryCount[0] < 3) {
-                retryCount[0]++;
-                addLog("INFO", "Video retry " + retryCount[0] + "/3");
-                long delayMs = 1200L * retryCount[0];
-                playerHandler.postDelayed(() -> {
-                    if (dialog.isShowing()) startPlayback.run();
-                }, delayMs);
-            } else {
-                addLog("ERROR", "Video playback imeshindwa baada ya retries 3");
-                errorMessage.setVisibility(View.VISIBLE);
-                retryButton.setVisibility(View.VISIBLE);
-            }
-            return true;
-        });
         startPlayback.run();
         playerHandler.postDelayed(idleMonitor[0], 15000L);
     }
