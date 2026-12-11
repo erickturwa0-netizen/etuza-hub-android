@@ -28,6 +28,6 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Run tests
-        run: cargo test --locked
+        run: cargo test
       - name: Build library
-        run: cargo build --locked --release
+        run: cargo build --release
