@@ -112,7 +112,7 @@ pub fn parse_public_post_url(input: &str) -> Result<PublicTelegramPost, LinkErro
     let mut parts = path.split('/').filter(|part| !part.is_empty());
     let first = parts.next().ok_or(LinkError::InvalidPath)?;
 
-    if first == "+" || first == "joinchat" || first == "c" {
+    if first.starts_with("+") || first == "joinchat" || first == "c" {
         return Err(LinkError::PrivateOrInviteLink);
     }
 
