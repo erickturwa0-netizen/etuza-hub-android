@@ -37,6 +37,8 @@ public class MainActivity extends Activity {
     private LinearLayout list;
     private TextView status;
     private EditText search;
+    private LinearLayout categoryBar;
+    private String selectedCategory = "all";
     private String deviceId;
 
     private int bg = Color.rgb(10, 14, 24);
@@ -61,51 +63,154 @@ public class MainActivity extends Activity {
     private void buildHome() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(18), dp(18), dp(8));
         root.setBackgroundColor(bg);
-
+        ScrollView page = new ScrollView(this);
+        page.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(18), dp(20), dp(24));
+        page.addView(content);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        content.addView(top, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout brandBlock = new LinearLayout(this);
+        brandBlock.setOrientation(LinearLayout.VERTICAL);
+        top.addView(brandBlock, new LinearLayout.LayoutParams(0, -2, 1));
         TextView brand = new TextView(this);
-        brand.setText("ETUZA HUB");
+        brand.setText("ETUZA  HUB");
         brand.setTextColor(white);
-        brand.setTextSize(26);
+        brand.setTextSize(25);
+        brand.setLetterSpacing(0.08f);
         brand.setTypeface(null, 1);
-        root.addView(brand);
-
+        brandBlock.addView(brand);
         TextView sub = new TextView(this);
-        sub.setText("Movies • Downloads • Files");
+        sub.setText("BURUDANI YAKO, SEHEMU MOJA");
         sub.setTextColor(muted);
-        sub.setTextSize(13);
-        root.addView(sub);
-
+        sub.setTextSize(10);
+        sub.setLetterSpacing(0.12f);
+        LinearLayout.LayoutParams subP = new LinearLayout.LayoutParams(-2, -2);
+        subP.topMargin = dp(4);
+        brandBlock.addView(sub, subP);
+        TextView refresh = new TextView(this);
+        refresh.setText("↻");
+        refresh.setTextColor(white);
+        refresh.setTextSize(25);
+        refresh.setGravity(Gravity.CENTER);
+        refresh.setBackground(roundBg(panel, 18));
+        top.addView(refresh, new LinearLayout.LayoutParams(dp(46), dp(46)));
+        refresh.setOnClickListener(v -> loadCatalog());
+        TextView welcome = new TextView(this);
+        welcome.setText("Gundua unachokipenda.");
+        welcome.setTextColor(white);
+        welcome.setTextSize(22);
+        welcome.setTypeface(null, 1);
+        LinearLayout.LayoutParams welcomeP = new LinearLayout.LayoutParams(-1, -2);
+        welcomeP.topMargin = dp(26);
+        content.addView(welcome, welcomeP);
+        TextView welcomeSub = new TextView(this);
+        welcomeSub.setText("Filamu, picha na mafaili yote sehemu moja.");
+        welcomeSub.setTextColor(muted);
+        welcomeSub.setTextSize(13);
+        LinearLayout.LayoutParams wsP = new LinearLayout.LayoutParams(-1, -2);
+        wsP.topMargin = dp(5);
+        content.addView(welcomeSub, wsP);
         search = new EditText(this);
         search.setSingleLine(true);
-        search.setHint("Tafuta movie au file...");
+        search.setHint("⌕   Tafuta filamu au file...");
         search.setHintTextColor(muted);
         search.setTextColor(white);
-        search.setPadding(dp(14), 0, dp(14), 0);
-        search.setBackgroundColor(panel);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(48));
-        sp.topMargin = dp(18);
-        root.addView(search, sp);
-
+        search.setTextSize(14);
+        search.setPadding(dp(16), 0, dp(16), 0);
+        search.setBackground(roundBg(panel, 16));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(52));
+        sp.topMargin = dp(20);
+        content.addView(search, sp);
+        HorizontalScrollView categoryScroll = new HorizontalScrollView(this);
+        categoryScroll.setHorizontalScrollBarEnabled(false);
+        categoryBar = new LinearLayout(this);
+        categoryBar.setOrientation(LinearLayout.HORIZONTAL);
+        categoryScroll.addView(categoryBar);
+        LinearLayout.LayoutParams catP = new LinearLayout.LayoutParams(-1, dp(44));
+        catP.topMargin = dp(16);
+        content.addView(categoryScroll, catP);
+        addCategory("Zote", "all");
+        addCategory("Filamu", "movie");
+        addCategory("Mafaili", "file");
+        addCategory("Picha", "image");
+        LinearLayout section = new LinearLayout(this);
+        section.setGravity(Gravity.CENTER_VERTICAL);
+        section.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams secP = new LinearLayout.LayoutParams(-1, -2);
+        secP.topMargin = dp(22);
+        content.addView(section, secP);
+        TextView sectionTitle = new TextView(this);
+        sectionTitle.setText("Vilivyowekwa hivi karibuni");
+        sectionTitle.setTextColor(white);
+        sectionTitle.setTextSize(17);
+        sectionTitle.setTypeface(null, 1);
+        section.addView(sectionTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView badge = new TextView(this);
+        badge.setText("ETUZA PICKS");
+        badge.setTextColor(accent);
+        badge.setTextSize(9);
+        badge.setTypeface(null, 1);
+        badge.setLetterSpacing(0.08f);
+        section.addView(badge);
         status = new TextView(this);
+        status.setText("Inaunganisha na ETUZA HUB...");
         status.setTextColor(muted);
-        status.setTextSize(13);
-        status.setPadding(0, dp(14), 0, dp(10));
-        root.addView(status);
-
-        ScrollView scroll = new ScrollView(this);
+        status.setTextSize(12);
+        LinearLayout.LayoutParams statusP = new LinearLayout.LayoutParams(-1, -2);
+        statusP.topMargin = dp(8);
+        content.addView(status, statusP);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(list);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
+        LinearLayout.LayoutParams listP = new LinearLayout.LayoutParams(-1, -2);
+        listP.topMargin = dp(14);
+        content.addView(list, listP);
         search.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
             public void onTextChanged(CharSequence s, int st, int before, int count) { renderItems(s.toString()); }
             public void afterTextChanged(android.text.Editable e) {}
         });
+        root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+    }
+
+    private android.graphics.drawable.GradientDrawable roundBg(int color, int radius) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private void addCategory(String label, String value) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextSize(12);
+        chip.setTypeface(null, 1);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(17), 0, dp(17), 0);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, dp(36));
+        p.rightMargin = dp(8);
+        categoryBar.addView(chip, p);
+        chip.setTag(value);
+        updateCategoryChip(chip, value);
+        chip.setOnClickListener(v -> {
+            selectedCategory = value;
+            for (int i = 0; i < categoryBar.getChildCount(); i++) {
+                TextView c = (TextView) categoryBar.getChildAt(i);
+                updateCategoryChip(c, (String) c.getTag());
+            }
+            renderItems(search == null ? "" : search.getText().toString());
+        });
+    }
+
+    private void updateCategoryChip(TextView chip, String value) {
+        boolean selected = selectedCategory.equals(value);
+        chip.setTextColor(selected ? Color.rgb(8, 13, 22) : muted);
+        chip.setBackground(roundBg(selected ? accent : panel, 22));
     }
 
     private void loadCatalog() {
@@ -141,61 +246,113 @@ public class MainActivity extends Activity {
     private void renderItems(String query) {
         if (list == null) return;
         list.removeAllViews();
-        int shown = 0;
+        ArrayList<JSONObject> visible = new ArrayList<>();
         for (JSONObject item : items) {
             String title = item.optString("title", "Untitled");
             String desc = item.optString("description", "");
+            String type = item.optString("type", "").toLowerCase();
             String hay = (title + " " + desc).toLowerCase();
             if (!hay.contains(query.toLowerCase())) continue;
-            shown++;
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(15), dp(13), dp(15), dp(13));
-            card.setBackgroundColor(panel);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
-            cp.bottomMargin = dp(10);
-            list.addView(card, cp);
-
-            String coverUrl = item.optString("coverUrl", "");
-            if (!coverUrl.isEmpty() && coverUrl.startsWith("https://")) {
-                ImageView cover = new ImageView(this);
-                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(-1, dp(165));
-                coverParams.bottomMargin = dp(10);
-                card.addView(cover, 0, coverParams);
-                loadCover(coverUrl, cover);
-            }
-
-            TextView name = new TextView(this);
-            name.setText(title);
-            name.setTextColor(white);
-            name.setTextSize(17);
-            name.setTypeface(null, 1);
-            card.addView(name);
-
-            TextView detail = new TextView(this);
-            detail.setText(desc.isEmpty() ? item.optString("type", "Content") : desc);
-            detail.setTextColor(muted);
-            detail.setTextSize(13);
-            detail.setPadding(0, dp(5), 0, dp(12));
-            card.addView(detail);
-
-            Button play = new Button(this);
-            String itemType = item.optString("type", "");
-            play.setText(itemType.equalsIgnoreCase("file") ? "PAKUA"
-                : itemType.equalsIgnoreCase("image") ? "TAZAMA PICHA" : "CHEZA VIDEO");
-            play.setTextColor(white);
-            play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
-            card.addView(play);
-            play.setOnClickListener(v -> askForCode(item));
+            if (!selectedCategory.equals("all") && !selectedCategory.equals(type)) continue;
+            visible.add(item);
         }
-        if (shown == 0) {
-            TextView empty = new TextView(this);
-            empty.setText(items.isEmpty() ? "Karibu ETUZA HUB. Maudhui yataonekana yakishapakiwa na admin." : "Hakuna kilichopatikana.");
-            empty.setTextColor(muted);
-            empty.setPadding(dp(4), dp(18), dp(4), dp(18));
+        if (visible.isEmpty()) {
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(20), dp(34), dp(20), dp(34));
+            empty.setBackground(roundBg(panel, 18));
+            TextView icon = new TextView(this);
+            icon.setText("✦");
+            icon.setTextColor(accent);
+            icon.setTextSize(30);
+            empty.addView(icon);
+            TextView message = new TextView(this);
+            message.setText(items.isEmpty() ? "Karibu ETUZA HUB\nMaudhui yataonekana hapa admin akiyapakia." : "Hakuna kilichopatikana.\nJaribu neno au kundi jingine.");
+            message.setGravity(Gravity.CENTER);
+            message.setTextColor(muted);
+            message.setTextSize(13);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
+            mp.topMargin = dp(8);
+            empty.addView(message, mp);
             list.addView(empty);
+            return;
         }
+        for (int i = 0; i < visible.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+            rp.bottomMargin = dp(12);
+            list.addView(row, rp);
+            addContentCard(row, visible.get(i));
+            if (i + 1 < visible.size()) addContentCard(row, visible.get(i + 1));
+            else {
+                View spacer = new View(this);
+                row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+            }
+        }
+    }
+
+    private void addContentCard(LinearLayout row, JSONObject item) {
+        String title = item.optString("title", "Untitled");
+        String type = item.optString("type", "content").toLowerCase();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(9), dp(9), dp(9), dp(10));
+        card.setBackground(roundBg(panel, 17));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -2, 1);
+        cp.rightMargin = dp(7);
+        cp.leftMargin = dp(2);
+        row.addView(card, cp);
+        String coverUrl = item.optString("coverUrl", "");
+        FrameLayout art = new FrameLayout(this);
+        art.setBackground(roundBg(Color.rgb(35, 45, 64), 12));
+        art.setClipToOutline(true);
+        card.addView(art, new LinearLayout.LayoutParams(-1, dp(132)));
+        if (!coverUrl.isEmpty() && coverUrl.startsWith("https://")) {
+            ImageView cover = new ImageView(this);
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            art.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+            loadCover(coverUrl, cover);
+        } else {
+            TextView symbol = new TextView(this);
+            symbol.setText(type.equals("movie") ? "▶" : type.equals("image") ? "▧" : "↓");
+            symbol.setTextColor(accent);
+            symbol.setTextSize(36);
+            symbol.setGravity(Gravity.CENTER);
+            art.addView(symbol, new FrameLayout.LayoutParams(-1, -1));
+        }
+        TextView typeLabel = new TextView(this);
+        typeLabel.setText(type.equals("movie") ? "FILAMU" : type.equals("image") ? "PICHA" : "FILE");
+        typeLabel.setTextColor(accent);
+        typeLabel.setTextSize(9);
+        typeLabel.setTypeface(null, 1);
+        typeLabel.setLetterSpacing(0.1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.topMargin = dp(10);
+        card.addView(typeLabel, tlp);
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextColor(white);
+        name.setTextSize(14);
+        name.setTypeface(null, 1);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, dp(42));
+        np.topMargin = dp(4);
+        card.addView(name, np);
+        TextView action = new TextView(this);
+        action.setText(type.equals("file") ? "PAKUA  ↓" : type.equals("image") ? "TAZAMA  ↗" : "CHEZA  ▶");
+        action.setTextColor(Color.rgb(8, 13, 22));
+        action.setTextSize(11);
+        action.setTypeface(null, 1);
+        action.setGravity(Gravity.CENTER);
+        action.setBackground(roundBg(accent, 10));
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, dp(38));
+        ap.topMargin = dp(8);
+        card.addView(action, ap);
+        card.setOnClickListener(v -> askForCode(item));
+        action.setOnClickListener(v -> askForCode(item));
     }
 
     private void askForCode(JSONObject item) {
