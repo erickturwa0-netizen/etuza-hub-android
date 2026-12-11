@@ -192,12 +192,21 @@ public class MainActivity extends Activity {
     }
 
     private void askForCode(JSONObject item) {
+        String savedToken = SecureTokenStore.get(this);
+        if (savedToken != null && !savedToken.isEmpty()) {
+            verifyAccess(item, "", savedToken);
+            return;
+        }
+        showCodeDialog(item, "Weka access code ili kuendelea.");
+    }
+
+    private void showCodeDialog(JSONObject item, String message) {
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("Weka access code");
         new AlertDialog.Builder(this)
             .setTitle("Access Code")
-            .setMessage("Weka code ili kuendelea.")
+            .setMessage(message)
             .setView(input)
             .setNegativeButton("Ghairi", null)
             .setPositiveButton("Thibitisha", (d, w) -> verifyCode(item, input.getText().toString().trim()))
@@ -206,7 +215,11 @@ public class MainActivity extends Activity {
 
     private void verifyCode(JSONObject item, String code) {
         if (code.isEmpty()) { toast("Tafadhali weka access code."); return; }
-        status.setText("Inathibitisha access code...");
+        verifyAccess(item, code, null);
+    }
+
+    private void verifyAccess(JSONObject item, String code, String savedToken) {
+        status.setText("Inathibitisha access...");
         io.execute(() -> {
             HttpURLConnection c = null;
             try {
@@ -220,9 +233,10 @@ public class MainActivity extends Activity {
                 c.setRequestProperty("Accept", "application/json");
                 c.setRequestProperty("apikey", BuildConfig.HUB_API_KEY);
                 JSONObject payload = new JSONObject();
-                payload.put("code", code);
                 payload.put("contentId", item.optString("id"));
                 payload.put("deviceId", deviceId);
+                if (savedToken != null) payload.put("deviceToken", savedToken);
+                else payload.put("code", code);
                 try (OutputStream out = c.getOutputStream()) {
                     out.write(payload.toString().getBytes(StandardCharsets.UTF_8));
                 }
@@ -230,19 +244,27 @@ public class MainActivity extends Activity {
                 String body = read(response >= 200 && response < 300 ? c.getInputStream() : c.getErrorStream());
                 JSONObject result = new JSONObject(body);
                 boolean ok = response >= 200 && response < 300 && result.optBoolean("valid", false);
+                boolean needsCode = result.optBoolean("needsCode", false);
                 runOnUiThread(() -> {
-                    status.setText(ok ? "Access imethibitishwa" : "Code si sahihi, imeisha muda au imezuiwa.");
                     if (ok) {
+                        String token = result.optString("deviceToken", "");
+                        if (!token.isEmpty()) SecureTokenStore.save(this, token);
                         String remaining = result.optString("remainingText", "");
-                        if (!remaining.isEmpty()) toast("Access imeruhusiwa. Muda uliobaki: " + remaining);
+                        status.setText(remaining.isEmpty() ? "Access imethibitishwa" : "Access: " + remaining imebaki");
+                        if (savedToken == null && !remaining.isEmpty()) toast("Access imeruhusiwa. Muda uliobaki: " + remaining);
                         performAction(item, result);
+                    } else if (savedToken != null && needsCode) {
+                        SecureTokenStore.clear(this);
+                        status.setText("Access code inahitajika");
+                        showCodeDialog(item, result.optString("message", "Muda wa access umeisha. Weka code mpya."));
                     } else {
+                        status.setText("Access code haijakubaliwa");
                         toast(result.optString("message", "Access code haijakubaliwa."));
                     }
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    status.setText("Imeshindikana kuthibitisha code.");
+                    status.setText("Imeshindikana kuthibitisha access.");
                     toast("Huduma ya access code haipatikani kwa sasa.");
                 });
             } finally { if (c != null) c.disconnect(); }
