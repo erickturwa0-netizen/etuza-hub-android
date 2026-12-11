@@ -24,7 +24,7 @@ The app uses the Supabase Edge Function:
 - `GET /catalog` returns published metadata only (title, description, type, cover image). It does not expose media URLs.
 - `POST /verify` checks the access code, content ID and device ID. Only after a successful check does it return a short-lived media URL and remaining access time.
 
-Access codes are stored as SHA-256 hashes. The backend enforces code redemption deadline, duration, device limit, revocation, and a per-device failed-attempt limit. The same device can reuse its still-valid grant without resetting the expiry. Media uploaded to the private `hub-media` bucket is returned using a short-lived signed URL.
+Access codes are stored as SHA-256 hashes. After the first successful entry, the backend issues a random device-bound token; the Android app encrypts it with Android Keystore (AES-GCM) and reuses it without asking for the code on every play/download. The backend enforces code redemption deadline, duration, device limit, revocation, and a per-device failed-attempt limit. Reusing the device token does not reset the expiry. Media uploaded to the private `hub-media` bucket is returned using a short-lived signed URL.
 
 ## Admin integration
 
