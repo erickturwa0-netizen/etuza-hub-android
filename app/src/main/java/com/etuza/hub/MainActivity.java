@@ -6,6 +6,8 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -148,6 +150,16 @@ public class MainActivity extends Activity {
             cp.bottomMargin = dp(10);
             list.addView(card, cp);
 
+            String coverUrl = item.optString("coverUrl", "");
+            if (!coverUrl.isEmpty() && coverUrl.startsWith("https://")) {
+                ImageView cover = new ImageView(this);
+                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                LinearLayout.LayoutParams coverParams = new LinearLayout.LayoutParams(-1, dp(165));
+                coverParams.bottomMargin = dp(10);
+                card.addView(cover, 0, coverParams);
+                loadCover(coverUrl, cover);
+            }
+
             TextView name = new TextView(this);
             name.setText(title);
             name.setTextColor(white);
@@ -252,6 +264,20 @@ public class MainActivity extends Activity {
         } else {
             toast("Link ya stream au download haijawekwa na admin.");
         }
+    }
+
+    private void loadCover(String url, ImageView target) {
+        io.execute(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
+                Bitmap bitmap = BitmapFactory.decodeStream(c.getInputStream());
+                runOnUiThread(() -> target.setImageBitmap(bitmap));
+            } catch (Exception ignored) {
+            } finally { if (c != null) c.disconnect(); }
+        });
     }
 
     private String safeName(String s) { return s.replaceAll("[^a-zA-Z0-9._-]", "_"); }
