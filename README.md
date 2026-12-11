@@ -40,7 +40,7 @@ The app and admin panel share the same Supabase project and admin sign-in, but H
 
 ## Supported content
 
-The admin can upload files or attach external/Telegram URLs. External Telegram links are not guaranteed to support direct playback or seeking; use a direct media URL or upload to private Storage when seekable playback is required. Very large uploads may be limited by the Supabase Storage plan, so external hosting may be more suitable.
+The admin can upload files or import an authorized Telegram post from the connected admin account. Imported videos are played in an in-app player, images open in an in-app image viewer, and documents (APK, ZIP, PDF, etc.) are downloaded after access verification. Telegram credentials and the Telegram session stay on the backend and are never included in the APK. Media is stored in the private Supabase Storage bucket; after the access-code check, the app receives a short-lived signed URL and downloads/streams directly from Storage to the user device. The one-time Telegram import runs on the backend. Very large files may be limited by the current Storage plan.
 
 ## Android compatibility
 
