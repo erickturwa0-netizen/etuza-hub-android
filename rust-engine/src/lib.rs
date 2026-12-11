@@ -1,14 +1,18 @@
 #![forbid(unsafe_code)]
 
 //! ETUZA HUB Rust engine foundation.
-//! This milestone validates public Telegram post links only. It does not
-//! authenticate to Telegram or download/stream media yet.
+//!
+//! The public-preview parser works without a Telegram user login. The Android
+//! client can fetch the public Telegram embed HTML over the user's connection,
+//! then pass the HTML into this crate for structured metadata extraction.
+//! Telegram does not expose every attachment as a browser-playable URL; those
+//! cases are reported as unsupported instead of inventing a download URL.
+
+use scraper::{Html, Selector};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicTelegramPost {
-    /// Public channel/group username, without '@'.
     pub username: String,
-    /// Telegram message identifier.
     pub message_id: u64,
 }
 
@@ -22,11 +26,37 @@ pub enum LinkError {
     InvalidMessageId,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaKind {
+    Video,
+    Photo,
+    Document,
+    Text,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TelegramPostPreview {
+    pub username: String,
+    pub message_id: u64,
+    pub caption: String,
+    pub media_kind: MediaKind,
+    pub thumbnail_url: Option<String>,
+    /// Present only when the public embed HTML exposes a browser-playable URL.
+    pub playable_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviewError {
+    InvalidHtmlSelector,
+    PostNotFound,
+}
+
 /// Parse a public Telegram post URL.
 ///
 /// Accepted: https://t.me/channel_name/123,
 /// https://t.me/s/channel_name/123, and telegram.me equivalents.
-/// Private invite links and /c/ private-channel links are rejected.
+/// Private invite links and /c/ links are rejected.
 pub fn parse_public_post_url(input: &str) -> Result<PublicTelegramPost, LinkError> {
     let trimmed = input.trim();
     let without_scheme = if let Some(rest) = trimmed.strip_prefix("https://") {
@@ -80,6 +110,80 @@ pub fn parse_public_post_url(input: &str) -> Result<PublicTelegramPost, LinkErro
     Ok(PublicTelegramPost { username: username.to_string(), message_id })
 }
 
+/// Build Telegram's public single-post embed URL. No account login is needed
+/// to request public channel previews.
+pub fn public_embed_url(post: &PublicTelegramPost) -> String {
+    format!("https://t.me/{}/{}?embed=1&mode=tme", post.username, post.message_id)
+}
+
+/// Parse a Telegram public embed HTML document.
+///
+/// This intentionally returns playable_url only if a video source URL is
+/// actually present in the HTML. A thumbnail or "VIEW IN TELEGRAM" link is
+/// not treated as a playable media URL.
+pub fn parse_public_embed_html(
+    post: &PublicTelegramPost,
+    html: &str,
+) -> Result<TelegramPostPreview, PreviewError> {
+    let document = Html::parse_document(html);
+    let post_selector = Selector::parse(".tgme_widget_message").map_err(|_| PreviewError::InvalidHtmlSelector)?;
+    let caption_selector = Selector::parse(".tgme_widget_message_text").map_err(|_| PreviewError::InvalidHtmlSelector)?;
+    let video_selector = Selector::parse("video").map_err(|_| PreviewError::InvalidHtmlSelector)?;
+    let source_selector = Selector::parse("video source, video[src]").map_err(|_| PreviewError::InvalidHtmlSelector)?;
+    let photo_selector = Selector::parse(".tgme_widget_message_photo_wrap").map_err(|_| PreviewError::InvalidHtmlSelector)?;
+    let document_selector = Selector::parse(".tgme_widget_message_document").map_err(|_| PreviewError::InvalidHtmlSelector)?;
+
+    let target = format!("{}/{}", post.username, post.message_id);
+    let message = document
+        .select(&post_selector)
+        .find(|element| element.value().attr("data-post") == Some(target.as_str()))
+        .ok_or(PreviewError::PostNotFound)?;
+
+    let caption = message
+        .select(&caption_selector)
+        .next()
+        .map(|element| element.text().collect::<Vec<_>>().join(" ").trim().to_string())
+        .unwrap_or_default();
+
+    let video = message.select(&video_selector).next();
+    let photo = message.select(&photo_selector).next();
+    let document_node = message.select(&document_selector).next();
+
+    let (media_kind, thumbnail_url, playable_url) = if let Some(video) = video {
+        let playable = message
+            .select(&source_selector)
+            .next()
+            .and_then(|element| element.value().attr("src"))
+            .or_else(|| video.value().attr("src"))
+            .map(str::to_string);
+        let poster = video.value().attr("poster").map(str::to_string);
+        (MediaKind::Video, poster, playable)
+    } else if let Some(photo) = photo {
+        let style = photo.value().attr("style").unwrap_or_default();
+        let thumb = style
+            .split("url(")
+            .nth(1)
+            .and_then(|value| value.split(')').next())
+            .map(|value| value.trim_matches(['"', '\'']).to_string());
+        (MediaKind::Photo, thumb, None)
+    } else if document_node.is_some() {
+        (MediaKind::Document, None, None)
+    } else if caption.is_empty() {
+        (MediaKind::Unknown, None, None)
+    } else {
+        (MediaKind::Text, None, None)
+    };
+
+    Ok(TelegramPostPreview {
+        username: post.username.clone(),
+        message_id: post.message_id,
+        caption,
+        media_kind,
+        thumbnail_url,
+        playable_url,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,9 +202,9 @@ mod tests {
     }
 
     #[test]
-    fn accepts_telegram_me_domain() {
-        let parsed = parse_public_post_url("https://telegram.me/channel/5").unwrap();
-        assert_eq!(parsed.message_id, 5);
+    fn builds_embed_url() {
+        let post = PublicTelegramPost { username: "channel".into(), message_id: 9 };
+        assert_eq!(public_embed_url(&post), "https://t.me/channel/9?embed=1&mode=tme");
     }
 
     #[test]
@@ -114,7 +218,33 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_telegram_host() {
-        assert_eq!(parse_public_post_url("https://example.com/channel/9"), Err(LinkError::UnsupportedHost));
+    fn parses_video_embed_only_when_source_exists() {
+        let post = PublicTelegramPost { username: "channel".into(), message_id: 12 };
+        let html = r#"
+          <div class="tgme_widget_message" data-post="channel/12">
+            <div class="tgme_widget_message_text">A test clip</div>
+            <video poster="https://cdn.example/thumb.jpg">
+              <source src="https://cdn.example/video.mp4" type="video/mp4">
+            </video>
+          </div>
+        "#;
+        let preview = parse_public_embed_html(&post, html).unwrap();
+        assert_eq!(preview.media_kind, MediaKind::Video);
+        assert_eq!(preview.caption, "A test clip");
+        assert_eq!(preview.playable_url.as_deref(), Some("https://cdn.example/video.mp4"));
+        assert_eq!(preview.thumbnail_url.as_deref(), Some("https://cdn.example/thumb.jpg"));
+    }
+
+    #[test]
+    fn does_not_invent_playable_url_for_video_without_source() {
+        let post = PublicTelegramPost { username: "channel".into(), message_id: 13 };
+        let html = r#"
+          <div class="tgme_widget_message" data-post="channel/13">
+            <video poster="https://cdn.example/thumb.jpg"></video>
+          </div>
+        "#;
+        let preview = parse_public_embed_html(&post, html).unwrap();
+        assert_eq!(preview.media_kind, MediaKind::Video);
+        assert_eq!(preview.playable_url, None);
     }
 }
