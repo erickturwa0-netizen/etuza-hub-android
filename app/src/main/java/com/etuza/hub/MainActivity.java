@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -284,13 +285,11 @@ public class MainActivity extends Activity {
         String download = authorization.optString("downloadUrl", "");
         String stream = authorization.optString("streamUrl", "");
 
-        if (!telegramPostUrl.isEmpty()) {
-            showTelegramEmbed(item.optString("title", "ETUZA HUB"), telegramPostUrl);
-        } else if ("image".equalsIgnoreCase(type) && !imageUrl.isEmpty()) {
+        if ("image".equalsIgnoreCase(type) && !imageUrl.isEmpty()) {
             showImageInApp(item.optString("title", "ETUZA HUB image"), imageUrl);
         } else if ("movie".equalsIgnoreCase(type) && !stream.isEmpty()) {
             playVideoInApp(item.optString("title", "ETUZA HUB video"), stream);
-        } else if (!download.isEmpty()) {
+        } else if ("file".equalsIgnoreCase(type) && !download.isEmpty()) {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(download));
             req.setTitle(item.optString("title", "ETUZA HUB download"));
             req.setDescription("Inapakua kutoka ETUZA HUB");
@@ -303,6 +302,8 @@ public class MainActivity extends Activity {
             req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(req);
             toast("Download imeanza.");
+        } else if (!telegramPostUrl.isEmpty()) {
+            showTelegramEmbed(item.optString("title", "ETUZA HUB"), telegramPostUrl);
         } else {
             toast("Link ya media haijapatikana baada ya kuthibitisha access.");
         }
