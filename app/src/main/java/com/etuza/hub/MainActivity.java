@@ -342,6 +342,27 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setBackgroundColor(bg);
         web.setWebViewClient(new WebViewClient());
+        web.setDownloadListener((downloadUrl, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (downloadUrl == null || !downloadUrl.startsWith("https://")) {
+                toast("Telegram download link si salama.");
+                return;
+            }
+            try {
+                DownloadManager.Request request = new DownloadManager.Request(Uri.parse(downloadUrl));
+                request.setTitle(itemTitleForDownload(title));
+                request.setDescription("Inapakua kutoka Telegram kwa internet ya simu yako");
+                request.setMimeType(mimeType);
+                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                String name = android.webkit.URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType);
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName(name));
+                String cookie = android.webkit.CookieManager.getInstance().getCookie(downloadUrl);
+                if (cookie != null && !cookie.isEmpty()) request.addRequestHeader("Cookie", cookie);
+                ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
+                toast("Download ya Telegram imeanza.");
+            } catch (Exception e) {
+                toast("Imeshindikana kuanzisha download ya Telegram.");
+            }
+        });
         String post = channel + "/" + messageId;
         String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1.0'>" +
             "<style>body{margin:0;padding:8px;background:#0a0e18;color:#fff;font-family:Arial,sans-serif}" +
@@ -474,6 +495,10 @@ public class MainActivity extends Activity {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+
+    private String itemTitleForDownload(String title) {
+        return title == null || title.trim().isEmpty() ? "ETUZA HUB Telegram download" : title.trim();
     }
 
     private void loadCover(String url, ImageView target) {
