@@ -10,6 +10,40 @@
 
 use scraper::{Html, Selector};
 
+/// JNI entry point used by the Android Java client. Returns a JSON object
+/// describing a parsed public Telegram post, or an error field.
+#[no_mangle]
+pub extern "system" fn Java_com_etuza_hub_TelegramRust_parsePublicPostUrl(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    input: jni::objects::JString,
+) -> jni::sys::jstring {
+    let input_text: String = match env.get_string(&input) {
+        Ok(value) => value.into(),
+        Err(_) => return env.new_string(r#"{"ok":false,"error":"invalid_input"}"#)
+            .expect("JNI string allocation failed")
+            .into_raw(),
+    };
+
+    let result = match parse_public_post_url(&input_text) {
+        Ok(post) => serde_json::json!({
+            "ok": true,
+            "username": post.username,
+            "messageId": post.message_id,
+            "embedUrl": public_embed_url(&post)
+        }),
+        Err(error) => serde_json::json!({
+            "ok": false,
+            "error": format!("{:?}", error)
+        }),
+    };
+
+    env.new_string(result.to_string())
+        .expect("JNI string allocation failed")
+        .into_raw()
+}
+
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicTelegramPost {
     pub username: String,
