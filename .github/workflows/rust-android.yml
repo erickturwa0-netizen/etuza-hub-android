@@ -30,6 +30,8 @@ jobs:
           java-version: "17"
       - name: Install Android NDK
         uses: android-actions/setup-android@v3
+      - name: Install Android NDK package
+        run: sdkmanager "ndk;27.2.12479018"
       - name: Install Rust targets and cargo-ndk
         run: |
           rustup toolchain install stable
