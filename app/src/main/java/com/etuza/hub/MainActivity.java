@@ -14,6 +14,9 @@ import android.os.Environment;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.*;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -286,8 +289,73 @@ public class MainActivity extends Activity {
             ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(req);
             toast("Download imeanza.");
         } else {
-            toast("Link ya stream au download haijawekwa na admin.");
+            String telegramUrl = item.optString("telegramUrl",
+                item.optString("telegram_url", item.optString("sourceUrl", "")));
+            if (!telegramUrl.isEmpty()) {
+                openTelegramPost(telegramUrl, item.optString("title", "ETUZA HUB"));
+            } else {
+                toast("Admin hajaweka link ya video au download.");
+            }
         }
+    }
+
+    private void openTelegramPost(String postUrl, String title) {
+        JSONObject parsed = TelegramRust.parse(postUrl);
+        if (!parsed.optBoolean("ok", false)) {
+            toast("Link ya Telegram si sahihi au Rust Engine haipatikani.");
+            return;
+        }
+
+        String embedUrl = parsed.optString("embedUrl", "");
+        if (!embedUrl.startsWith("https://t.me/")) {
+            toast("Telegram link haijaruhusiwa.");
+            return;
+        }
+
+        WebView webView = new WebView(this);
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        webView.setBackgroundColor(bg);
+        webView.setWebViewClient(new WebViewClient());
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (url == null || !url.startsWith("https://")) {
+                toast("Download link si salama.");
+                return;
+            }
+            try {
+                DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+                request.setTitle(title);
+                request.setDescription("Inapakua kutoka Telegram");
+                request.setMimeType(mimeType);
+                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                String filename = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimeType);
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName(filename));
+                ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
+                toast("Download imeanza.");
+            } catch (Exception e) {
+                toast("Imeshindikana kuanzisha download.");
+            }
+        });
+
+        FrameLayout frame = new FrameLayout(this);
+        int height = (int) (getResources().getDisplayMetrics().heightPixels * 0.72f);
+        frame.addView(webView, new FrameLayout.LayoutParams(-1, height));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(frame)
+            .setNegativeButton("Funga", (d, w) -> webView.stopLoading())
+            .create();
+        dialog.setOnDismissListener(d -> {
+            webView.stopLoading();
+            webView.destroy();
+        });
+        dialog.show();
+        webView.loadUrl(embedUrl);
     }
 
     private void loadCover(String url, ImageView target) {
