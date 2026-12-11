@@ -587,8 +587,15 @@ public class MainActivity extends Activity {
             video.start();
         });
         video.setOnErrorListener((player, what, extra) -> {
-            toast("Video imeshindwa kucheza. Jaribu tena au hakikisha format inasaidiwa.");
-            dialog.dismiss();
+            String detail = "Video error: what=" + what + ", extra=" + extra;
+            android.util.Log.e("ETUZA_HUB_VIDEO", detail + ", url=" + url);
+            TextView error = new TextView(this);
+            error.setText("Video imeshindwa kucheza.\n" + detail + "\nJaribu tena baada ya kukagua internet.");
+            error.setTextColor(Color.WHITE);
+            error.setTextSize(13);
+            error.setPadding(dp(10), dp(12), dp(10), dp(12));
+            root.addView(error);
+            toast(detail);
             return true;
         });
     }
