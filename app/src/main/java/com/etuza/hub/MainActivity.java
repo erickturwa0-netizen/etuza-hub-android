@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(15000);
                 c.setRequestProperty("Accept", "application/json");
+                c.setRequestProperty("apikey", BuildConfig.HUB_API_KEY);
                 int code = c.getResponseCode();
                 if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
                 String body = read(c.getInputStream());
@@ -217,6 +218,7 @@ public class MainActivity extends Activity {
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
                 c.setRequestProperty("Accept", "application/json");
+                c.setRequestProperty("apikey", BuildConfig.HUB_API_KEY);
                 JSONObject payload = new JSONObject();
                 payload.put("code", code);
                 payload.put("contentId", item.optString("id"));
