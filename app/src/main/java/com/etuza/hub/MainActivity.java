@@ -12,6 +12,8 @@ import android.graphics.BitmapFactory;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Environment;
 import android.view.Gravity;
 import android.view.View;
@@ -33,6 +35,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final Handler playerHandler = new Handler(Looper.getMainLooper());
     private final ArrayList<JSONObject> items = new ArrayList<>();
     private LinearLayout list;
     private TextView status;
@@ -570,8 +573,46 @@ public class MainActivity extends Activity {
 
         VideoView video = new VideoView(this);
         root.addView(video, new LinearLayout.LayoutParams(-1, dp(230)));
+
+        TextView errorMessage = new TextView(this);
+        errorMessage.setText("Video imeshindwa kupakia. Server ina watu wengi, jaribu tena baada ya sekunde chache.");
+        errorMessage.setTextColor(Color.WHITE);
+        errorMessage.setTextSize(13);
+        errorMessage.setPadding(dp(10), dp(12), dp(10), dp(8));
+        errorMessage.setVisibility(View.GONE);
+        root.addView(errorMessage);
+
+        Button retryButton = new Button(this);
+        retryButton.setText("Jaribu Tena");
+        retryButton.setVisibility(View.GONE);
+        root.addView(retryButton);
+
         dialog.setContentView(root);
-        dialog.setOnDismissListener(d -> video.stopPlayback());
+        final int[] retryCount = {0};
+        final int[] resumePosition = {0};
+        final long[] idleSince = {0L};
+        final Runnable[] idleMonitor = {null};
+        idleMonitor[0] = () -> {
+            if (!dialog.isShowing()) return;
+            if (video.isPlaying()) {
+                idleSince[0] = 0L;
+            } else {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (idleSince[0] == 0L) idleSince[0] = now;
+                if (now - idleSince[0] >= 10 * 60 * 1000L) {
+                    video.stopPlayback();
+                    dialog.dismiss();
+                    return;
+                }
+            }
+            playerHandler.postDelayed(idleMonitor[0], 15000L);
+        };
+
+        dialog.setOnDismissListener(d -> {
+            playerHandler.removeCallbacks(idleMonitor[0]);
+            playerHandler.removeCallbacksAndMessages(null);
+            video.stopPlayback();
+        });
         dialog.show();
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
@@ -581,23 +622,49 @@ public class MainActivity extends Activity {
         MediaController controls = new MediaController(this);
         controls.setAnchorView(video);
         video.setMediaController(controls);
-        video.setVideoURI(Uri.parse(url));
+
+        Runnable startPlayback = () -> {
+            if (!dialog.isShowing()) return;
+            errorMessage.setVisibility(View.GONE);
+            retryButton.setVisibility(View.GONE);
+            video.setVideoURI(Uri.parse(url));
+        };
+
+        retryButton.setOnClickListener(v -> {
+            retryCount[0] = 0;
+            resumePosition[0] = 0;
+            startPlayback.run();
+        });
+
         video.setOnPreparedListener(player -> {
             player.setOnVideoSizeChangedListener((mp, width, height) -> controls.setAnchorView(video));
+            if (resumePosition[0] > 0) video.seekTo(resumePosition[0]);
+            resumePosition[0] = 0;
+            errorMessage.setVisibility(View.GONE);
+            retryButton.setVisibility(View.GONE);
             video.start();
+            idleSince[0] = 0L;
+            retryCount[0] = 0;
         });
+
         video.setOnErrorListener((player, what, extra) -> {
-            String detail = "Video error: what=" + what + ", extra=" + extra;
-            android.util.Log.e("ETUZA_HUB_VIDEO", detail + ", url=" + url);
-            TextView error = new TextView(this);
-            error.setText("Video imeshindwa kucheza.\n" + detail + "\nJaribu tena baada ya kukagua internet.");
-            error.setTextColor(Color.WHITE);
-            error.setTextSize(13);
-            error.setPadding(dp(10), dp(12), dp(10), dp(12));
-            root.addView(error);
-            toast(detail);
+            // Diagnostic details remain in Logcat only; no technical code is shown to users.
+            android.util.Log.w("ETUZA_HUB_VIDEO", "Playback error; retry=" + retryCount[0]);
+            resumePosition[0] = Math.max(0, video.getCurrentPosition());
+            if (retryCount[0] < 3) {
+                retryCount[0]++;
+                long delayMs = 1200L * retryCount[0];
+                playerHandler.postDelayed(() -> {
+                    if (dialog.isShowing()) startPlayback.run();
+                }, delayMs);
+            } else {
+                errorMessage.setVisibility(View.VISIBLE);
+                retryButton.setVisibility(View.VISIBLE);
+            }
             return true;
         });
+        startPlayback.run();
+        playerHandler.postDelayed(idleMonitor[0], 15000L);
     }
 
     private void showImageInApp(String title, String url) {
@@ -691,5 +758,5 @@ public class MainActivity extends Activity {
     }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private int dp(int n) { return (int)(n * getResources().getDisplayMetrics().density + 0.5f); }
-    @Override protected void onDestroy() { super.onDestroy(); io.shutdown(); }
+    @Override protected void onDestroy() { playerHandler.removeCallbacksAndMessages(null); super.onDestroy(); io.shutdown(); }
 }
