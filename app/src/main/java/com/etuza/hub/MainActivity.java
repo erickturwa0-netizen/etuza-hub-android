@@ -808,7 +808,7 @@ public class MainActivity extends Activity {
                     long delayMs = 1500L * retryCount[0];
                     playerHandler.postDelayed(() -> {
                         if (dialog.isShowing()) {
-                            player.setMediaItem(MediaItem.fromUri(url));
+                            player.setMediaItem(mediaItem);
                             player.prepare();
                             if (resumePosition[0] > 0L) player.seekTo(resumePosition[0]);
                             player.play();
