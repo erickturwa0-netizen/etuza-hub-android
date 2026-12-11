@@ -1,0 +1,269 @@
+package com.etuza.hub;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ArrayList<JSONObject> items = new ArrayList<>();
+    private LinearLayout list;
+    private TextView status;
+    private EditText search;
+    private String deviceId;
+
+    private int bg = Color.rgb(10, 14, 24);
+    private int panel = Color.rgb(22, 29, 44);
+    private int accent = Color.rgb(31, 190, 145);
+    private int white = Color.WHITE;
+    private int muted = Color.rgb(170, 181, 199);
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+        deviceId = getPreferences(MODE_PRIVATE).getString("device_id", null);
+        if (deviceId == null) {
+            deviceId = UUID.randomUUID().toString();
+            getPreferences(MODE_PRIVATE).edit().putString("device_id", deviceId).apply();
+        }
+        buildHome();
+        loadCatalog();
+    }
+
+    private void buildHome() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(18), dp(18), dp(8));
+        root.setBackgroundColor(bg);
+
+        TextView brand = new TextView(this);
+        brand.setText("ETUZA HUB");
+        brand.setTextColor(white);
+        brand.setTextSize(26);
+        brand.setTypeface(null, 1);
+        root.addView(brand);
+
+        TextView sub = new TextView(this);
+        sub.setText("Movies • Downloads • Files");
+        sub.setTextColor(muted);
+        sub.setTextSize(13);
+        root.addView(sub);
+
+        search = new EditText(this);
+        search.setSingleLine(true);
+        search.setHint("Tafuta movie au file...");
+        search.setHintTextColor(muted);
+        search.setTextColor(white);
+        search.setPadding(dp(14), 0, dp(14), 0);
+        search.setBackgroundColor(panel);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, dp(48));
+        sp.topMargin = dp(18);
+        root.addView(search, sp);
+
+        status = new TextView(this);
+        status.setTextColor(muted);
+        status.setTextSize(13);
+        status.setPadding(0, dp(14), 0, dp(10));
+        root.addView(status);
+
+        ScrollView scroll = new ScrollView(this);
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            public void onTextChanged(CharSequence s, int st, int before, int count) { renderItems(s.toString()); }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+        setContentView(root);
+    }
+
+    private void loadCatalog() {
+        status.setText("Inaunganisha na ETUZA HUB...");
+        io.execute(() -> {
+            try {
+                String base = BuildConfig.HUB_API_BASE_URL;
+                HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/hub/content").openConnection();
+                c.setConnectTimeout(12000);
+                c.setReadTimeout(15000);
+                c.setRequestProperty("Accept", "application/json");
+                int code = c.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
+                String body = read(c.getInputStream());
+                JSONObject obj = new JSONObject(body);
+                JSONArray arr = obj.optJSONArray("items");
+                if (arr == null && obj.has("content")) arr = obj.optJSONArray("content");
+                if (arr == null) arr = new JSONArray();
+                items.clear();
+                for (int i = 0; i < arr.length(); i++) items.add(arr.getJSONObject(i));
+                runOnUiThread(() -> {
+                    status.setText(items.size() + " items zinapatikana");
+                    renderItems("");
+                });
+                c.disconnect();
+            } catch (Exception e) {
+                runOnUiThread(() -> status.setText("Maudhui hayajapakiwa. Backend ya ETUZA HUB inahitaji kuunganishwa."));
+            }
+        });
+    }
+
+    private void renderItems(String query) {
+        if (list == null) return;
+        list.removeAllViews();
+        int shown = 0;
+        for (JSONObject item : items) {
+            String title = item.optString("title", "Untitled");
+            String desc = item.optString("description", "");
+            String hay = (title + " " + desc).toLowerCase();
+            if (!hay.contains(query.toLowerCase())) continue;
+            shown++;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(15), dp(13), dp(15), dp(13));
+            card.setBackgroundColor(panel);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+            cp.bottomMargin = dp(10);
+            list.addView(card, cp);
+
+            TextView name = new TextView(this);
+            name.setText(title);
+            name.setTextColor(white);
+            name.setTextSize(17);
+            name.setTypeface(null, 1);
+            card.addView(name);
+
+            TextView detail = new TextView(this);
+            detail.setText(desc.isEmpty() ? item.optString("type", "Content") : desc);
+            detail.setTextColor(muted);
+            detail.setTextSize(13);
+            detail.setPadding(0, dp(5), 0, dp(12));
+            card.addView(detail);
+
+            Button play = new Button(this);
+            play.setText(item.optString("type", "").equalsIgnoreCase("file") ? "PAKUA" : "CHEZA / PAKUA");
+            play.setTextColor(white);
+            play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
+            card.addView(play);
+            play.setOnClickListener(v -> askForCode(item));
+        }
+        if (shown == 0) {
+            TextView empty = new TextView(this);
+            empty.setText(items.isEmpty() ? "Karibu ETUZA HUB. Maudhui yataonekana yakishapakiwa na admin." : "Hakuna kilichopatikana.");
+            empty.setTextColor(muted);
+            empty.setPadding(dp(4), dp(18), dp(4), dp(18));
+            list.addView(empty);
+        }
+    }
+
+    private void askForCode(JSONObject item) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Weka access code");
+        new AlertDialog.Builder(this)
+            .setTitle("Access Code")
+            .setMessage("Weka code ili kuendelea.")
+            .setView(input)
+            .setNegativeButton("Ghairi", null)
+            .setPositiveButton("Thibitisha", (d, w) -> verifyCode(item, input.getText().toString().trim()))
+            .show();
+    }
+
+    private void verifyCode(JSONObject item, String code) {
+        if (code.isEmpty()) { toast("Tafadhali weka access code."); return; }
+        status.setText("Inathibitisha access code...");
+        io.execute(() -> {
+            HttpURLConnection c = null;
+            try {
+                String base = BuildConfig.HUB_API_BASE_URL;
+                c = (HttpURLConnection) new URL(base + "/api/hub/access/verify").openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(12000);
+                c.setReadTimeout(15000);
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("Accept", "application/json");
+                JSONObject payload = new JSONObject();
+                payload.put("code", code);
+                payload.put("contentId", item.optString("id"));
+                payload.put("deviceId", deviceId);
+                try (OutputStream out = c.getOutputStream()) {
+                    out.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int response = c.getResponseCode();
+                String body = read(response >= 200 && response < 300 ? c.getInputStream() : c.getErrorStream());
+                JSONObject result = new JSONObject(body);
+                boolean ok = response >= 200 && response < 300 && result.optBoolean("valid", false);
+                runOnUiThread(() -> {
+                    status.setText(ok ? "Access imethibitishwa" : "Code si sahihi, imeisha muda au imezuiwa.");
+                    if (ok) {
+                        String remaining = result.optString("remainingText", "");
+                        if (!remaining.isEmpty()) toast("Access imeruhusiwa. Muda uliobaki: " + remaining);
+                        performAction(item);
+                    } else {
+                        toast(result.optString("message", "Access code haijakubaliwa."));
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText("Imeshindikana kuthibitisha code.");
+                    toast("Huduma ya access code haipatikani kwa sasa.");
+                });
+            } finally { if (c != null) c.disconnect(); }
+        });
+    }
+
+    private void performAction(JSONObject item) {
+        String download = item.optString("downloadUrl", "");
+        String stream = item.optString("streamUrl", "");
+        if (!stream.isEmpty()) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(stream))); }
+            catch (Exception e) { toast("Haiwezi kufungua video hii."); }
+        } else if (!download.isEmpty()) {
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(download));
+            req.setTitle(item.optString("title", "ETUZA HUB download"));
+            req.setDescription("Inapakua kutoka ETUZA HUB");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName(item.optString("title", "etuza-file")));
+            ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(req);
+            toast("Download imeanza.");
+        } else {
+            toast("Link ya stream au download haijawekwa na admin.");
+        }
+    }
+
+    private String safeName(String s) { return s.replaceAll("[^a-zA-Z0-9._-]", "_"); }
+    private String read(InputStream in) throws IOException {
+        if (in == null) return "";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] b = new byte[4096]; int n;
+        while ((n = in.read(b)) != -1) out.write(b, 0, n);
+        in.close();
+        return out.toString("UTF-8");
+    }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+    private int dp(int n) { return (int)(n * getResources().getDisplayMetrics().density + 0.5f); }
+    @Override protected void onDestroy() { super.onDestroy(); io.shutdown(); }
+}
