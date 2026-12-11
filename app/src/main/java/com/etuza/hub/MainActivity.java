@@ -3,6 +3,7 @@ package com.etuza.hub;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -15,6 +16,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
+import android.webkit.WebView;
+import android.webkit.WebSettings;
+import android.webkit.WebViewClient;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
@@ -176,7 +180,9 @@ public class MainActivity extends Activity {
             card.addView(detail);
 
             Button play = new Button(this);
-            play.setText(item.optString("type", "").equalsIgnoreCase("file") ? "PAKUA" : "CHEZA / PAKUA");
+            String itemType = item.optString("type", "");
+            play.setText(itemType.equalsIgnoreCase("file") ? "PAKUA"
+                : itemType.equalsIgnoreCase("image") ? "TAZAMA PICHA" : "CHEZA VIDEO");
             play.setTextColor(white);
             play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
             card.addView(play);
@@ -272,22 +278,227 @@ public class MainActivity extends Activity {
     }
 
     private void performAction(JSONObject item, JSONObject authorization) {
+        String type = item.optString("type", "");
+        String telegramPostUrl = authorization.optString("telegramPostUrl", "");
+        String imageUrl = authorization.optString("imageUrl", "");
         String download = authorization.optString("downloadUrl", "");
         String stream = authorization.optString("streamUrl", "");
-        if (!stream.isEmpty()) {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(stream))); }
-            catch (Exception e) { toast("Haiwezi kufungua video hii."); }
+
+        if (!telegramPostUrl.isEmpty()) {
+            showTelegramEmbed(item.optString("title", "ETUZA HUB"), telegramPostUrl);
+        } else if ("image".equalsIgnoreCase(type) && !imageUrl.isEmpty()) {
+            showImageInApp(item.optString("title", "ETUZA HUB image"), imageUrl);
+        } else if ("movie".equalsIgnoreCase(type) && !stream.isEmpty()) {
+            playVideoInApp(item.optString("title", "ETUZA HUB video"), stream);
         } else if (!download.isEmpty()) {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(download));
             req.setTitle(item.optString("title", "ETUZA HUB download"));
             req.setDescription("Inapakua kutoka ETUZA HUB");
+            String mimeType = authorization.optString("mimeType", "");
+            if (!mimeType.isEmpty()) req.setMimeType(mimeType);
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName(item.optString("title", "etuza-file")));
+            String fileName = authorization.optString("fileName", "");
+            if (fileName.isEmpty()) fileName = safeName(item.optString("title", "etuza-file"));
+            else fileName = safeName(fileName);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(req);
             toast("Download imeanza.");
         } else {
-            toast("Link ya stream au download haijawekwa na admin.");
+            toast("Link ya media haijapatikana baada ya kuthibitisha access.");
         }
+    }
+
+    private void showTelegramEmbed(String title, String postUrl) {
+        Uri uri = Uri.parse(postUrl);
+        String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+        String[] parts = uri.getPath() == null ? new String[0] : uri.getPath().split("/");
+        String channel = parts.length >= 3 ? parts[1] : "";
+        String messageId = parts.length >= 3 ? parts[2] : "";
+        if (!(host.equals("t.me") || host.equals("www.t.me") || host.equals("telegram.me"))
+                || !channel.matches("[A-Za-z0-9_]+") || !messageId.matches("[0-9]+")) {
+            toast("Hii link si public Telegram post inayoweza ku-embed.");
+            return;
+        }
+
+        Dialog dialog = new Dialog(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(bg);
+        root.setPadding(dp(10), dp(10), dp(10), dp(10));
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(white);
+        heading.setTextSize(16);
+        heading.setTypeface(null, 1);
+        heading.setPadding(dp(4), dp(4), dp(4), dp(8));
+        root.addView(heading);
+
+        WebView web = new WebView(this);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setLoadsImagesAutomatically(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.setBackgroundColor(bg);
+        web.setWebViewClient(new WebViewClient());
+        web.setDownloadListener((downloadUrl, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (downloadUrl == null || !downloadUrl.startsWith("https://")) {
+                toast("Telegram download link si salama.");
+                return;
+            }
+            try {
+                DownloadManager.Request request = new DownloadManager.Request(Uri.parse(downloadUrl));
+                request.setTitle(itemTitleForDownload(title));
+                request.setDescription("Inapakua kutoka Telegram kwa internet ya simu yako");
+                request.setMimeType(mimeType);
+                request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                String name = android.webkit.URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType);
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName(name));
+                String cookie = android.webkit.CookieManager.getInstance().getCookie(downloadUrl);
+                if (cookie != null && !cookie.isEmpty()) request.addRequestHeader("Cookie", cookie);
+                ((DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE)).enqueue(request);
+                toast("Download ya Telegram imeanza.");
+            } catch (Exception e) {
+                toast("Imeshindikana kuanzisha download ya Telegram.");
+            }
+        });
+        String post = channel + "/" + messageId;
+        String html = "<!doctype html><html><head><meta name='viewport' content='width=device-width, initial-scale=1.0'>" +
+            "<style>body{margin:0;padding:8px;background:#0a0e18;color:#fff;font-family:Arial,sans-serif}" +
+            ".telegram-post{max-width:100%;margin:0 auto}</style></head><body>" +
+            "<script async src='https://telegram.org/js/telegram-widget.js?22' " +
+            "data-telegram-post='" + post + "' data-width='100%' data-userpic='false' data-dark='1'></script>" +
+            "</body></html>";
+        web.loadDataWithBaseURL("https://telegram.org/", html, "text/html", "UTF-8", null);
+        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        Button open = new Button(this);
+        open.setText("FUNGUA TELEGRAM POST");
+        open.setTextColor(white);
+        open.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
+        open.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(postUrl))); }
+            catch (Exception e) { toast("Imeshindikana kufungua Telegram post."); }
+        });
+        root.addView(open);
+
+        dialog.setContentView(root);
+        dialog.setOnDismissListener(d -> web.destroy());
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(-1, dp(560));
+        }
+    }
+
+    private void playVideoInApp(String title, String url) {
+        if (url == null || !url.startsWith("https://")) {
+            toast("Video link si salama au haipo.");
+            return;
+        }
+        Dialog dialog = new Dialog(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(12), dp(12), dp(12));
+        root.setBackgroundColor(Color.BLACK);
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(white);
+        heading.setTextSize(16);
+        heading.setPadding(0, 0, 0, dp(10));
+        root.addView(heading);
+
+        VideoView video = new VideoView(this);
+        root.addView(video, new LinearLayout.LayoutParams(-1, dp(230)));
+        dialog.setContentView(root);
+        dialog.setOnDismissListener(d -> video.stopPlayback());
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(-1, -2);
+        }
+
+        MediaController controls = new MediaController(this);
+        controls.setAnchorView(video);
+        video.setMediaController(controls);
+        video.setVideoURI(Uri.parse(url));
+        video.setOnPreparedListener(player -> {
+            player.setOnVideoSizeChangedListener((mp, width, height) -> controls.setAnchorView(video));
+            video.start();
+        });
+        video.setOnErrorListener((player, what, extra) -> {
+            toast("Video imeshindwa kucheza. Jaribu tena au hakikisha format inasaidiwa.");
+            dialog.dismiss();
+            return true;
+        });
+    }
+
+    private void showImageInApp(String title, String url) {
+        if (url == null || !url.startsWith("https://")) {
+            toast("Picha link si salama au haipo.");
+            return;
+        }
+        Dialog dialog = new Dialog(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(12), dp(12), dp(12), dp(12));
+        root.setBackgroundColor(bg);
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(white);
+        heading.setTextSize(16);
+        heading.setPadding(0, 0, 0, dp(10));
+        root.addView(heading);
+
+        ProgressBar progress = new ProgressBar(this);
+        root.addView(progress, new LinearLayout.LayoutParams(-2, dp(48)));
+
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setAdjustViewBounds(true);
+        image.setMinimumHeight(dp(220));
+        root.addView(image, new LinearLayout.LayoutParams(-1, dp(380)));
+
+        dialog.setContentView(root);
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(-1, -2);
+        }
+
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(20000);
+                connection.setRequestProperty("Accept", "image/*");
+                Bitmap bitmap = BitmapFactory.decodeStream(connection.getInputStream());
+                if (bitmap == null) throw new IOException("Invalid image");
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        progress.setVisibility(View.GONE);
+                        image.setImageBitmap(bitmap);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        dialog.dismiss();
+                        toast("Imeshindikana kupakia picha.");
+                    }
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private String itemTitleForDownload(String title) {
+        return title == null || title.trim().isEmpty() ? "ETUZA HUB Telegram download" : title.trim();
     }
 
     private void loadCover(String url, ImageView target) {
