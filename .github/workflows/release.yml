@@ -24,6 +24,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Install Android NDK package
+        run: sdkmanager "ndk;27.2.12479018"
+
       - name: Set up Rust and Android NDK targets
         uses: dtolnay/rust-toolchain@stable
         with:
