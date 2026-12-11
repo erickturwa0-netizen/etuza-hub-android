@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
         io.execute(() -> {
             try {
                 String base = BuildConfig.HUB_API_BASE_URL;
-                HttpURLConnection c = (HttpURLConnection) new URL(base + "/api/hub/content").openConnection();
+                HttpURLConnection c = (HttpURLConnection) new URL(base + "/catalog").openConnection();
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(15000);
                 c.setRequestProperty("Accept", "application/json");
@@ -198,7 +198,7 @@ public class MainActivity extends Activity {
             HttpURLConnection c = null;
             try {
                 String base = BuildConfig.HUB_API_BASE_URL;
-                c = (HttpURLConnection) new URL(base + "/api/hub/access/verify").openConnection();
+                c = (HttpURLConnection) new URL(base + "/verify").openConnection();
                 c.setRequestMethod("POST");
                 c.setConnectTimeout(12000);
                 c.setReadTimeout(15000);
@@ -221,7 +221,7 @@ public class MainActivity extends Activity {
                     if (ok) {
                         String remaining = result.optString("remainingText", "");
                         if (!remaining.isEmpty()) toast("Access imeruhusiwa. Muda uliobaki: " + remaining);
-                        performAction(item);
+                        performAction(item, result);
                     } else {
                         toast(result.optString("message", "Access code haijakubaliwa."));
                     }
@@ -235,9 +235,9 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void performAction(JSONObject item) {
-        String download = item.optString("downloadUrl", "");
-        String stream = item.optString("streamUrl", "");
+    private void performAction(JSONObject item, JSONObject authorization) {
+        String download = authorization.optString("downloadUrl", "");
+        String stream = authorization.optString("streamUrl", "");
         if (!stream.isEmpty()) {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(stream))); }
             catch (Exception e) { toast("Haiwezi kufungua video hii."); }
