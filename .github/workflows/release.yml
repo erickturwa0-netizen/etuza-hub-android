@@ -24,6 +24,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Install Android SDK tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK package
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Set up Rust and Android NDK targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust engine for Android
+        working-directory: rust-engine
+        run: |
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../app/src/main/jniLibs build --release
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
