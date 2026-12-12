@@ -218,7 +218,8 @@ public class MainActivity extends Activity {
         });
 
         appRoot.addView(homeScroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        appRoot.addView(buildBottomNavigation(), new LinearLayout.LayoutParams(-1, dp(64)));
+        LinearLayout bottomNavigation = buildBottomNavigation();
+        appRoot.addView(bottomNavigation, new LinearLayout.LayoutParams(-1, dp(76)));
         setContentView(appRoot);
     }
 
@@ -245,7 +246,18 @@ public class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.setBackgroundColor(Color.rgb(6, 27, 19));
+        nav.setBackgroundColor(Color.BLACK);
+        nav.setElevation(dp(10));
+        nav.setOnApplyWindowInsetsListener((view, insets) -> {
+            int bottomInset = insets.getSystemWindowInsetBottom();
+            view.setPadding(0, dp(6), 0, bottomInset);
+            ViewGroup.LayoutParams params = view.getLayoutParams();
+            if (params != null) {
+                params.height = dp(76) + bottomInset;
+                view.setLayoutParams(params);
+            }
+            return insets;
+        });
         String[] icons = {"⌂", "⌕", "↓", "◉"};
         String[] labels = {"Home", "Search", "Downloads", "Profile"};
         for (int i = 0; i < labels.length; i++) {
@@ -257,13 +269,16 @@ public class MainActivity extends Activity {
             TextView icon = new TextView(this);
             icon.setText(icons[i]);
             icon.setTextColor(i == 0 ? accent : muted);
-            icon.setTextSize(20);
+            icon.setTextSize(25);
+            icon.setTypeface(null, android.graphics.Typeface.BOLD);
             icon.setGravity(Gravity.CENTER);
             item.addView(icon);
             TextView label = new TextView(this);
             label.setText(labels[i]);
             label.setTextColor(i == 0 ? Color.rgb(158,245,194) : muted);
-            label.setTextSize(9);
+            label.setTextSize(11);
+            label.setTypeface(null, android.graphics.Typeface.BOLD);
+            label.setPadding(0, dp(2), 0, 0);
             label.setGravity(Gravity.CENTER);
             item.addView(label);
             item.setOnClickListener(v -> {
