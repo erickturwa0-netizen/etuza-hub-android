@@ -24,6 +24,11 @@ import androidx.media3.common.Player;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.common.MediaMetadata;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
+import com.google.common.util.concurrent.ListenableFuture;
+import android.content.ComponentName;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
 import android.webkit.WebView;
@@ -1381,6 +1386,15 @@ public class MainActivity extends Activity {
             return;
         }
 
+        final int originalOrientation = getRequestedOrientation();
+        final boolean[] fullscreenMode = {false};
+        final boolean[] landscapeMode = {false};
+        final boolean[] dialogDismissed = {false};
+        final int[] retryCount = {0};
+        final long[] resumePosition = {0L};
+        final long[] idleSince = {0L};
+        final boolean[] firstReady = {true};
+
         Dialog dialog = new Dialog(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -1408,7 +1422,6 @@ public class MainActivity extends Activity {
         fullscreenButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
         fullscreenButton.setAllCaps(false);
         root.addView(fullscreenButton, new LinearLayout.LayoutParams(-1, dp(48)));
-        final boolean[] fullscreenMode = {false};
         fullscreenButton.setOnClickListener(v -> {
             if (dialog.getWindow() == null) return;
             fullscreenMode[0] = !fullscreenMode[0];
@@ -1433,6 +1446,26 @@ public class MainActivity extends Activity {
             }
         });
 
+        Button rotateButton = new Button(this);
+        rotateButton.setText("Zungusha FULL SCREEN  ↻");
+        rotateButton.setTextColor(Color.WHITE);
+        rotateButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(24, 67, 50)));
+        rotateButton.setAllCaps(false);
+        root.addView(rotateButton, new LinearLayout.LayoutParams(-1, dp(46)));
+        rotateButton.setOnClickListener(v -> {
+            if (!landscapeMode[0]) {
+                landscapeMode[0] = true;
+                if (!fullscreenMode[0]) fullscreenButton.performClick();
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                rotateButton.setText("Rudisha PORTRAIT  ↺");
+            } else {
+                landscapeMode[0] = false;
+                if (fullscreenMode[0]) fullscreenButton.performClick();
+                setRequestedOrientation(originalOrientation);
+                rotateButton.setText("Zungusha FULL SCREEN  ↻");
+            }
+        });
+
         TextView errorMessage = new TextView(this);
         errorMessage.setText("Video imeshindwa kupakiwa. Angalia internet kisha ujaribu tena.");
         errorMessage.setTextColor(Color.WHITE);
@@ -1447,37 +1480,111 @@ public class MainActivity extends Activity {
         root.addView(retryButton);
 
         DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
-            .setUserAgent("ETUZA HUB Android/1.0.5")
-            .setConnectTimeoutMs(20000)
-            .setReadTimeoutMs(60000)
+            .setUserAgent("ETUZA HUB Android/1.0.7")
+            .setConnectTimeoutMs(25000)
+            .setReadTimeoutMs(90000)
             .setAllowCrossProtocolRedirects(true);
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15000, 60000, 1500, 3000)
+            .setBufferDurationsMs(20000, 90000, 2000, 5000)
             .build();
-        androidx.media3.datasource.DataSource.Factory mediaDataSourceFactory = isLocalMedia
-            ? new androidx.media3.datasource.DefaultDataSource.Factory(this, httpFactory)
-            : new ChunkedHttpDataSource.Factory(httpFactory);
-        ExoPlayer player = new ExoPlayer.Builder(this)
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(mediaDataSourceFactory))
-            .setLoadControl(loadControl)
-            .build();
-        MediaItem.Builder mediaItemBuilder = new MediaItem.Builder().setUri(url);
+
+        final ExoPlayer[] localPlayer = {null};
+        final MediaController[] remoteController = {null};
+        final Player[] playbackPlayer = {null};
+
+        MediaItem.Builder mediaItemBuilder = new MediaItem.Builder()
+            .setUri(url)
+            .setMediaMetadata(new MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist("ETUZA HUB")
+                .build());
         if (mimeType != null && !mimeType.trim().isEmpty() &&
                 !"application/octet-stream".equalsIgnoreCase(mimeType.trim())) {
             mediaItemBuilder.setMimeType(mimeType.trim());
         }
         MediaItem mediaItem = mediaItemBuilder.build();
-        playerView.setPlayer(player);
+
+        if (isLocalMedia) {
+            androidx.media3.datasource.DataSource.Factory localFactory =
+                new androidx.media3.datasource.DefaultDataSource.Factory(this, httpFactory);
+            localPlayer[0] = new ExoPlayer.Builder(this)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(localFactory))
+                .setLoadControl(loadControl)
+                .build();
+            playbackPlayer[0] = localPlayer[0];
+            playerView.setPlayer(localPlayer[0]);
+        }
 
         dialog.setContentView(root);
-        final int[] retryCount = {0};
-        final long[] resumePosition = {0L};
-        final long[] idleSince = {0L};
-        final boolean[] firstReady = {true};
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
+            dialog.getWindow().setLayout(-1, -2);
+        }
+
+        Runnable preparePlayback = () -> {
+            Player player = playbackPlayer[0];
+            if (!dialog.isShowing() || player == null) return;
+            errorMessage.setVisibility(View.GONE);
+            retryButton.setVisibility(View.GONE);
+            player.setMediaItem(mediaItem);
+            player.prepare();
+            if (resumePosition[0] > 0L) player.seekTo(resumePosition[0]);
+            player.play();
+        };
+
+        Player.Listener playbackListener = new Player.Listener() {
+            @Override public void onPlaybackStateChanged(int playbackState) {
+                if (playbackState == Player.STATE_READY && firstReady[0]) {
+                    firstReady[0] = false;
+                    addLog("SUCCESS", "Video imeanza kucheza kupitia Media3");
+                    idleSince[0] = 0L;
+                }
+                if (playbackState == Player.STATE_BUFFERING) {
+                    addLog("INFO", "Video inaendelea ku-buffer; background playback service active");
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    addLog("INFO", "Video imefika mwisho");
+                }
+            }
+
+            @Override public void onPlayerError(PlaybackException error) {
+                Player player = playbackPlayer[0];
+                addLog("WARNING", "Media3 playback error; retry=" + retryCount[0]);
+                if (player != null) resumePosition[0] = Math.max(0L, player.getCurrentPosition());
+                if (retryCount[0] < 3) {
+                    retryCount[0]++;
+                    addLog("INFO", "Video retry " + retryCount[0] + "/3");
+                    long delayMs = 1800L * retryCount[0];
+                    playerHandler.postDelayed(() -> {
+                        Player current = playbackPlayer[0];
+                        if (dialog.isShowing() && current != null) {
+                            current.setMediaItem(mediaItem);
+                            current.prepare();
+                            if (resumePosition[0] > 0L) current.seekTo(resumePosition[0]);
+                            current.play();
+                        }
+                    }, delayMs);
+                } else {
+                    addLog("ERROR", "Video playback imeshindwa baada ya retries 3");
+                    errorMessage.setVisibility(View.VISIBLE);
+                    retryButton.setVisibility(View.VISIBLE);
+                }
+            }
+        };
+
+        if (localPlayer[0] != null) {
+            localPlayer[0].addListener(playbackListener);
+        }
+
         final Runnable[] idleMonitor = {null};
         idleMonitor[0] = () -> {
             if (!dialog.isShowing()) return;
-            if (player.isPlaying()) {
+            Player player = playbackPlayer[0];
+            // Do not treat an active remote buffer as an idle player. This is important
+            // when Android moves ETUZA HUB behind another app while the stream is loading.
+            if (player == null || player.isPlaying() ||
+                    (player.getPlayWhenReady() && player.getPlaybackState() == Player.STATE_BUFFERING)) {
                 idleSince[0] = 0L;
             } else {
                 long now = android.os.SystemClock.elapsedRealtime();
@@ -1491,68 +1598,87 @@ public class MainActivity extends Activity {
         };
 
         dialog.setOnDismissListener(d -> {
+            dialogDismissed[0] = true;
             playerHandler.removeCallbacks(idleMonitor[0]);
             playerView.setPlayer(null);
-            player.release();
+            if (remoteController[0] != null) {
+                try {
+                    remoteController[0].pause();
+                    remoteController[0].clearMediaItems();
+                    remoteController[0].release();
+                } catch (Exception ignored) { }
+                remoteController[0] = null;
+            }
+            if (localPlayer[0] != null) {
+                localPlayer[0].release();
+                localPlayer[0] = null;
+            }
+            if (landscapeMode[0]) setRequestedOrientation(originalOrientation);
         });
-        dialog.show();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawableResource(android.R.color.black);
-            dialog.getWindow().setLayout(-1, -2);
-        }
-
-        Runnable preparePlayback = () -> {
-            if (!dialog.isShowing()) return;
-            errorMessage.setVisibility(View.GONE);
-            retryButton.setVisibility(View.GONE);
-            player.setMediaItem(mediaItem);
-            player.prepare();
-            if (resumePosition[0] > 0L) player.seekTo(resumePosition[0]);
-            player.play();
-        };
 
         retryButton.setOnClickListener(v -> {
             retryCount[0] = 0;
             resumePosition[0] = 0L;
-            preparePlayback.run();
-        });
-
-        player.addListener(new Player.Listener() {
-            @Override public void onPlaybackStateChanged(int playbackState) {
-                if (playbackState == Player.STATE_READY && firstReady[0]) {
-                    firstReady[0] = false;
-                    addLog("SUCCESS", "Video imeanza kucheza kupitia Media3");
-                    idleSince[0] = 0L;
-                }
-                if (playbackState == Player.STATE_ENDED) {
-                    addLog("INFO", "Video imefika mwisho");
+            if (playbackPlayer[0] != null) {
+                preparePlayback.run();
+            } else {
+                errorMessage.setText("Inaunganisha tena na huduma ya video...");
+                errorMessage.setVisibility(View.VISIBLE);
+                retryButton.setVisibility(View.GONE);
+                if (isRemoteHttps && !dialogDismissed[0]) {
+                    SessionToken token = new SessionToken(this, new ComponentName(this, PlaybackService.class));
+                    ListenableFuture<MediaController> retryFuture =
+                        new MediaController.Builder(this, token).buildAsync();
+                    retryFuture.addListener(() -> {
+                        try {
+                            MediaController controller = retryFuture.get();
+                            if (dialogDismissed[0]) {
+                                controller.release();
+                                return;
+                            }
+                            remoteController[0] = controller;
+                            playbackPlayer[0] = controller;
+                            playerView.setPlayer(controller);
+                            controller.addListener(playbackListener);
+                            preparePlayback.run();
+                        } catch (Exception e) {
+                            addLog("ERROR", "Kushindwa kuunganisha playback service tena");
+                            errorMessage.setText("Bado imeshindikana kuunganisha. Angalia internet ujaribu tena.");
+                            errorMessage.setVisibility(View.VISIBLE);
+                            retryButton.setVisibility(View.VISIBLE);
+                        }
+                    }, command -> playerHandler.post(command));
                 }
             }
+        });
 
-            @Override public void onPlayerError(PlaybackException error) {
-                addLog("WARNING", "Media3 playback error; retry=" + retryCount[0]);
-                resumePosition[0] = Math.max(0L, player.getCurrentPosition());
-                if (retryCount[0] < 3) {
-                    retryCount[0]++;
-                    addLog("INFO", "Video retry " + retryCount[0] + "/3");
-                    long delayMs = 1500L * retryCount[0];
-                    playerHandler.postDelayed(() -> {
-                        if (dialog.isShowing()) {
-                            player.setMediaItem(mediaItem);
-                            player.prepare();
-                            if (resumePosition[0] > 0L) player.seekTo(resumePosition[0]);
-                            player.play();
-                        }
-                    }, delayMs);
-                } else {
-                    addLog("ERROR", "Video playback imeshindwa baada ya retries 3");
+        if (isRemoteHttps) {
+            SessionToken sessionToken = new SessionToken(this, new ComponentName(this, PlaybackService.class));
+            ListenableFuture<MediaController> controllerFuture =
+                new MediaController.Builder(this, sessionToken).buildAsync();
+            controllerFuture.addListener(() -> {
+                try {
+                    MediaController controller = controllerFuture.get();
+                    if (dialogDismissed[0]) {
+                        controller.release();
+                        return;
+                    }
+                    remoteController[0] = controller;
+                    playbackPlayer[0] = controller;
+                    playerView.setPlayer(controller);
+                    controller.addListener(playbackListener);
+                    preparePlayback.run();
+                    addLog("SUCCESS", "Background media session imeunganishwa");
+                } catch (Exception e) {
+                    addLog("ERROR", "Playback service haijaunganishwa: " + e.getClass().getSimpleName());
                     errorMessage.setVisibility(View.VISIBLE);
                     retryButton.setVisibility(View.VISIBLE);
                 }
-            }
-        });
+            }, command -> playerHandler.post(command));
+        } else {
+            preparePlayback.run();
+        }
 
-        preparePlayback.run();
         playerHandler.postDelayed(idleMonitor[0], 15000L);
     }
 
