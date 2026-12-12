@@ -4,14 +4,14 @@ plugins {
 
 android {
     namespace 'com.etuza.hub'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.etuza.hub'
         minSdk 23
         targetSdk 35
-        versionCode 5
-        versionName '1.0.4' // Adds Profile screen and in-app diagnostic logs
+        versionCode 7
+        versionName '1.0.6' // Media3 playback, offline video downloads and local library
         // Set this after the HUB API routes are implemented in the admin backend.
         buildConfigField 'String', 'HUB_API_BASE_URL', '"https://vfdiuratrukfsubwldaq.supabase.co/functions/v1/hub-api"'
         buildConfigField 'String', 'HUB_API_KEY', '"sb_publishable_t_cOZ0Z0Z9QlIRQF-2YaLA_xJvLHxc8"'
@@ -47,4 +47,12 @@ android {
             }
         }
     }
+}
+
+dependencies {
+    def media3Version = '1.11.1'
+    implementation "androidx.media3:media3-exoplayer:$media3Version"
+    implementation "androidx.media3:media3-ui:$media3Version"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3Version"
+    implementation "androidx.media3:media3-exoplayer-dash:$media3Version"
 }
