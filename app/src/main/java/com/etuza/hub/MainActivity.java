@@ -52,12 +52,13 @@ public class MainActivity extends Activity {
     private TextView status;
     private EditText search;
     private LinearLayout categoryBar;
+    private LinearLayout bannerRow;
     private String selectedCategory = "all";
     private String deviceId;
 
-    private int bg = Color.rgb(10, 14, 24);
-    private int panel = Color.rgb(22, 29, 44);
-    private int accent = Color.rgb(31, 190, 145);
+    private int bg = Color.rgb(5, 20, 14);
+    private int panel = Color.rgb(13, 40, 28);
+    private int accent = Color.rgb(0, 205, 120);
     private int white = Color.WHITE;
     private int muted = Color.rgb(170, 181, 199);
 
@@ -180,6 +181,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams wsP = new LinearLayout.LayoutParams(-1, -2);
         wsP.topMargin = dp(5);
         content.addView(welcomeSub, wsP);
+        HorizontalScrollView bannerScroll = new HorizontalScrollView(this);
+        bannerScroll.setHorizontalScrollBarEnabled(false);
+        bannerRow = new LinearLayout(this);
+        bannerRow.setOrientation(LinearLayout.HORIZONTAL);
+        bannerScroll.addView(bannerRow);
+        LinearLayout.LayoutParams bannerP = new LinearLayout.LayoutParams(-1, dp(112));
+        bannerP.topMargin = dp(18);
+        content.addView(bannerScroll, bannerP);
         search = new EditText(this);
         search.setSingleLine(true);
         search.setHint("⌕   Tafuta filamu au file...");
@@ -200,8 +209,14 @@ public class MainActivity extends Activity {
         catP.topMargin = dp(16);
         content.addView(categoryScroll, catP);
         addCategory("Zote", "all");
-        addCategory("Filamu", "movie");
-        addCategory("Mafaili", "file");
+        addCategory("Movies", "movie");
+        addCategory("Tanzania", "tanzania_movie");
+        addCategory("Other Movies", "other_movie");
+        addCategory("TV Series", "tv_series");
+        addCategory("Games", "game");
+        addCategory("Android", "android_game");
+        addCategory("PC Games", "pc_game");
+        addCategory("Files", "file");
         addCategory("Picha", "image");
         LinearLayout section = new LinearLayout(this);
         section.setGravity(Gravity.CENTER_VERTICAL);
@@ -405,11 +420,17 @@ public class MainActivity extends Activity {
             String title = item.optString("title", "Untitled");
             String desc = item.optString("description", "");
             String type = item.optString("type", "").toLowerCase();
+            String category = item.optString("category", type).toLowerCase();
+            String subCategory = item.optString("subCategory", "").toLowerCase();
             String hay = (title + " " + desc).toLowerCase();
             if (!hay.contains(query.toLowerCase())) continue;
-            if (!selectedCategory.equals("all") && !selectedCategory.equals(type)) continue;
+            if (!selectedCategory.equals("all") && !selectedCategory.equals(type) &&
+                    !selectedCategory.equals(category) && !selectedCategory.equals(subCategory)) continue;
             visible.add(item);
         }
+        java.util.Collections.sort(visible, (left, right) -> Boolean.compare(
+            right.optBoolean("isTrending", false), left.optBoolean("isTrending", false)));
+        renderHeroBanners();
         if (visible.isEmpty()) {
             LinearLayout empty = new LinearLayout(this);
             empty.setOrientation(LinearLayout.VERTICAL);
@@ -444,6 +465,44 @@ public class MainActivity extends Activity {
                 View spacer = new View(this);
                 row.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
             }
+        }
+    }
+
+    private void renderHeroBanners() {
+        if (bannerRow == null) return;
+        bannerRow.removeAllViews();
+        ArrayList<JSONObject> banners = new ArrayList<>();
+        for (JSONObject item : items) {
+            if (!item.optString("heroBannerText", "").trim().isEmpty()) banners.add(item);
+        }
+        java.util.Collections.sort(banners, (a, b) -> Integer.compare(
+            a.optInt("heroBannerOrder", Integer.MAX_VALUE), b.optInt("heroBannerOrder", Integer.MAX_VALUE)));
+        if (banners.isEmpty()) {
+            TextView emptyBanner = new TextView(this);
+            emptyBanner.setText("ETUZA HUB  •  BURUDANI YAKO SEHEMU MOJA");
+            emptyBanner.setTextColor(white);
+            emptyBanner.setTextSize(17);
+            emptyBanner.setTypeface(null, 1);
+            emptyBanner.setGravity(Gravity.CENTER_VERTICAL);
+            emptyBanner.setPadding(dp(18), 0, dp(18), 0);
+            emptyBanner.setBackground(roundBg(Color.rgb(17, 66, 43), 18));
+            bannerRow.addView(emptyBanner, new LinearLayout.LayoutParams(dp(300), -1));
+            return;
+        }
+        for (JSONObject item : banners) {
+            TextView banner = new TextView(this);
+            banner.setText(item.optString("heroBannerText") + "\\n" + item.optString("title"));
+            banner.setTextColor(white);
+            banner.setTextSize(17);
+            banner.setTypeface(null, 1);
+            banner.setGravity(Gravity.CENTER_VERTICAL);
+            banner.setPadding(dp(18), 0, dp(18), 0);
+            banner.setMaxLines(3);
+            banner.setBackground(roundBg(Color.rgb(17, 66, 43), 18));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(300), -1);
+            bp.rightMargin = dp(10);
+            bannerRow.addView(banner, bp);
+            banner.setOnClickListener(v -> askForCode(item, "play"));
         }
     }
 
