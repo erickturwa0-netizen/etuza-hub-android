@@ -491,7 +491,7 @@ public class MainActivity extends Activity {
         }
         for (JSONObject item : banners) {
             TextView banner = new TextView(this);
-            banner.setText(item.optString("heroBannerText") + "\\n" + item.optString("title"));
+            banner.setText(item.optString("heroBannerText") + "\n" + item.optString("title"));
             banner.setTextColor(white);
             banner.setTextSize(17);
             banner.setTypeface(null, 1);
