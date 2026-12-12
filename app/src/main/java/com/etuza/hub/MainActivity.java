@@ -1461,7 +1461,7 @@ public class MainActivity extends Activity {
             } else {
                 landscapeMode[0] = false;
                 if (fullscreenMode[0]) fullscreenButton.performClick();
-                setRequestedOrientation(originalOrientation);
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                 rotateButton.setText("Zungusha FULL SCREEN  ↻");
             }
         });
