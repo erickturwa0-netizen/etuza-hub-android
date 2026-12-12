@@ -58,6 +58,19 @@ public class MainActivity extends Activity {
     private EditText search;
     private LinearLayout categoryBar;
     private LinearLayout bannerRow;
+    private HorizontalScrollView bannerScroll;
+    private LinearLayout bannerDots;
+    private int bannerPosition = 0;
+    private final Handler bannerHandler = new Handler(Looper.getMainLooper());
+    private final Runnable bannerAutoSlide = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || bannerScroll == null || bannerRow == null || bannerRow.getChildCount() < 2) return;
+            bannerPosition = (bannerPosition + 1) % bannerRow.getChildCount();
+            bannerScroll.smoothScrollTo(dp(320) * bannerPosition, 0);
+            updateBannerDots();
+            bannerHandler.postDelayed(this, 5000L);
+        }
+    };
     private LinearLayout appRoot;
     private ScrollView homeScroll;
     private String selectedCategory = "all";
@@ -166,7 +179,7 @@ public class MainActivity extends Activity {
         sp.topMargin = dp(14);
         content.addView(search, sp);
 
-        HorizontalScrollView bannerScroll = new HorizontalScrollView(this);
+        bannerScroll = new HorizontalScrollView(this);
         bannerScroll.setHorizontalScrollBarEnabled(false);
         bannerScroll.setClipToPadding(false);
         bannerRow = new LinearLayout(this);
@@ -175,6 +188,25 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams bannerP = new LinearLayout.LayoutParams(-1, dp(220));
         bannerP.topMargin = dp(14);
         content.addView(bannerScroll, bannerP);
+        bannerDots = new LinearLayout(this);
+        bannerDots.setOrientation(LinearLayout.HORIZONTAL);
+        bannerDots.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams bannerDotsP = new LinearLayout.LayoutParams(-1, dp(18));
+        content.addView(bannerDots, bannerDotsP);
+        bannerScroll.setOnScrollChangeListener((v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            if (bannerRow != null && bannerRow.getChildCount() > 0) {
+                bannerPosition = Math.max(0, Math.min(bannerRow.getChildCount() - 1, Math.round((float) scrollX / dp(320))));
+                updateBannerDots();
+            }
+        });
+        bannerScroll.setOnTouchListener((v, event) -> {
+            if (event.getAction() == android.view.MotionEvent.ACTION_DOWN) bannerHandler.removeCallbacks(bannerAutoSlide);
+            else if (event.getAction() == android.view.MotionEvent.ACTION_UP || event.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                bannerHandler.removeCallbacks(bannerAutoSlide);
+                bannerHandler.postDelayed(bannerAutoSlide, 6500L);
+            }
+            return false;
+        });
 
         TextView categoriesTitle = sectionHeading("Browse categories");
         LinearLayout.LayoutParams ct = new LinearLayout.LayoutParams(-1, -2);
@@ -609,6 +641,10 @@ public class MainActivity extends Activity {
 
     private void renderHeroBanners() {
         if (bannerRow == null) return;
+        bannerHandler.removeCallbacks(bannerAutoSlide);
+        bannerPosition = 0;
+        if (bannerScroll != null) bannerScroll.scrollTo(0, 0);
+        if (bannerDots != null) bannerDots.removeAllViews();
         bannerRow.removeAllViews();
         ArrayList<JSONObject> banners = new ArrayList<>();
         for (JSONObject item : items) {
@@ -693,6 +729,21 @@ public class MainActivity extends Activity {
             details.addView(play, playP);
             play.setOnClickListener(v -> askForCode(item, "play"));
             banner.setOnClickListener(v -> askForCode(item, "play"));
+        }
+        updateBannerDots();
+        if (banners.size() > 1) bannerHandler.postDelayed(bannerAutoSlide, 5000L);
+    }
+
+    private void updateBannerDots() {
+        if (bannerDots == null || bannerRow == null) return;
+        bannerDots.removeAllViews();
+        for (int i = 0; i < bannerRow.getChildCount(); i++) {
+            View dot = new View(this);
+            dot.setBackground(roundBg(i == bannerPosition ? accent : Color.rgb(67, 91, 76), 6));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(i == bannerPosition ? 18 : 6), dp(6));
+            p.leftMargin = dp(3);
+            p.rightMargin = dp(3);
+            bannerDots.addView(dot, p);
         }
     }
 
@@ -1789,7 +1840,19 @@ public class MainActivity extends Activity {
     }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     private int dp(int n) { return (int)(n * getResources().getDisplayMetrics().density + 0.5f); }
+    @Override protected void onPause() {
+        bannerHandler.removeCallbacks(bannerAutoSlide);
+        super.onPause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (bannerRow != null && bannerRow.getChildCount() > 1) {
+            bannerHandler.removeCallbacks(bannerAutoSlide);
+            bannerHandler.postDelayed(bannerAutoSlide, 5000L);
+        }
+    }
     @Override protected void onDestroy() {
+        bannerHandler.removeCallbacksAndMessages(null);
         playerHandler.removeCallbacksAndMessages(null);
         downloadHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
