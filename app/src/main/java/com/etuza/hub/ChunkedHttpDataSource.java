@@ -13,12 +13,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Reads a progressive media stream as a sequence of bounded HTTP Range requests.
- * This prevents a multi-gigabyte video from holding one Vercel function open
- * for the entire transfer. The player still sees one continuous DataSource.
+ * Reads a progressive media stream as bounded HTTP Range requests.
+ * The first request stays small for quick startup; later requests are larger
+ * to reduce round trips while seeking and playing multi-gigabyte files.
  */
 public final class ChunkedHttpDataSource extends BaseDataSource {
-    private static final long CHUNK_SIZE_BYTES = 1024L * 1024L;
+    private static final long INITIAL_CHUNK_SIZE_BYTES = 1024L * 1024L;
+    private static final long FOLLOW_UP_CHUNK_SIZE_BYTES = 4L * 1024L * 1024L;
 
     public static final class Factory implements DataSource.Factory {
         private final DefaultHttpDataSource.Factory httpFactory;
@@ -41,6 +42,7 @@ public final class ChunkedHttpDataSource extends BaseDataSource {
     private long remaining;
     private long resourceLength = C.LENGTH_UNSET;
     private boolean opened;
+    private boolean firstChunk = true;
 
     private ChunkedHttpDataSource(DefaultHttpDataSource.Factory httpFactory) {
         super(true);
@@ -54,12 +56,17 @@ public final class ChunkedHttpDataSource extends BaseDataSource {
         position = dataSpec.position;
         remaining = dataSpec.length;
         resourceLength = C.LENGTH_UNSET;
+        firstChunk = true;
         transferInitializing(dataSpec);
         try {
             if (remaining != 0L) openNextChunk();
             opened = true;
             transferStarted(dataSpec);
-            return dataSpec.length == C.LENGTH_UNSET ? C.LENGTH_UNSET : dataSpec.length;
+            // Return the resolved length when Content-Range tells us the total
+            // file size. Extractors can then seek directly to metadata near EOF
+            // instead of treating a multi-GB source as an unknown-length stream.
+            if (dataSpec.length != C.LENGTH_UNSET) return dataSpec.length;
+            return remaining;
         } catch (IOException error) {
             closeCurrent();
             throw error;
@@ -70,15 +77,17 @@ public final class ChunkedHttpDataSource extends BaseDataSource {
         if (remaining == 0L || (resourceLength != C.LENGTH_UNSET && position >= resourceLength)) {
             return;
         }
+        long chunkSize = firstChunk ? INITIAL_CHUNK_SIZE_BYTES : FOLLOW_UP_CHUNK_SIZE_BYTES;
         long requestedLength = remaining == C.LENGTH_UNSET
-            ? CHUNK_SIZE_BYTES
-            : Math.min(CHUNK_SIZE_BYTES, remaining);
+            ? chunkSize
+            : Math.min(chunkSize, remaining);
         DataSpec chunkSpec = originalSpec.buildUpon()
             .setPosition(position)
             .setLength(requestedLength)
             .build();
         current = httpFactory.createDataSource();
         current.open(chunkSpec);
+        firstChunk = false;
         if (resourceLength == C.LENGTH_UNSET) {
             resourceLength = readTotalLength(current.getResponseHeaders());
             if (originalSpec.length == C.LENGTH_UNSET && resourceLength != C.LENGTH_UNSET) {
