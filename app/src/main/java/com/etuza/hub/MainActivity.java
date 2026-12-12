@@ -1229,7 +1229,39 @@ public class MainActivity extends Activity {
         playerView.setUseController(true);
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS);
         playerView.setKeepContentOnPlayerReset(true);
-        root.addView(playerView, new LinearLayout.LayoutParams(-1, dp(240)));
+        LinearLayout.LayoutParams playerParams = new LinearLayout.LayoutParams(-1, dp(240));
+        root.addView(playerView, playerParams);
+
+        Button fullscreenButton = new Button(this);
+        fullscreenButton.setText("Fungua video FULL SCREEN");
+        fullscreenButton.setTextColor(Color.WHITE);
+        fullscreenButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
+        fullscreenButton.setAllCaps(false);
+        root.addView(fullscreenButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        final boolean[] fullscreenMode = {false};
+        fullscreenButton.setOnClickListener(v -> {
+            if (dialog.getWindow() == null) return;
+            fullscreenMode[0] = !fullscreenMode[0];
+            if (fullscreenMode[0]) {
+                heading.setVisibility(View.GONE);
+                root.setPadding(0, 0, 0, 0);
+                playerParams.height = 0;
+                playerParams.weight = 1f;
+                playerView.setLayoutParams(playerParams);
+                fullscreenButton.setText("Rudi kwenye player");
+                dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                dialog.getWindow().setLayout(-1, -1);
+            } else {
+                heading.setVisibility(View.VISIBLE);
+                root.setPadding(dp(12), dp(12), dp(12), dp(12));
+                playerParams.height = dp(240);
+                playerParams.weight = 0f;
+                playerView.setLayoutParams(playerParams);
+                fullscreenButton.setText("Fungua video FULL SCREEN");
+                dialog.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                dialog.getWindow().setLayout(-1, -2);
+            }
+        });
 
         TextView errorMessage = new TextView(this);
         errorMessage.setText("Video imeshindwa kupakiwa. Angalia internet kisha ujaribu tena.");
