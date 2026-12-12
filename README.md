@@ -44,6 +44,10 @@ For Telegram posts, the admin imports only the public post link and metadata (ti
 
 Optional admin cover images may be stored in the public `hub-covers` bucket. The existing manual-upload feature for non-Telegram content can still use private `hub-media` storage. Telegram API credentials and the Telegram session stay server-side and are never included in the APK.
 
+## Video playback and large files
+
+The Android player uses AndroidX Media3 (ExoPlayer) with HTTP byte-range requests, buffering, seeking and retry handling. The Telegram stream endpoint serves media in bounded chunks and supports files up to 5 GiB without buffering the entire video in server memory or uploading Telegram media to Supabase. Supported containers include common MP4, MOV, MKV, WebM, MPEG-TS and other formats recognized by Media3 extractors; actual codec playback still depends on the decoders available on the user's Android device. No app can guarantee every codec on every phone. HLS and DASH playback modules are included.
+
 ## Android compatibility
 
 The app is native Java with no native CPU-specific libraries, so the APK is not restricted to ARMv7 or ARM64 by an NDK ABI split. Minimum Android version is Android 6.0 (API 23).
