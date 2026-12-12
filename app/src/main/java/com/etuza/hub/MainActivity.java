@@ -477,7 +477,9 @@ public class MainActivity extends Activity {
             verifyAccess(item, "", savedToken);
             return;
         }
-        showCodeDialog(item, "Weka access code ili kuendelea.");
+        // Let the server decide whether a code is required. When the admin
+        // disables the gate, the API returns valid access without showing a dialog.
+        verifyAccess(item, "", null);
     }
 
     private void showCodeDialog(JSONObject item, String message) {
@@ -539,6 +541,9 @@ public class MainActivity extends Activity {
                         SecureTokenStore.clear(this);
                         status.setText("Access code inahitajika");
                         showCodeDialog(item, result.optString("message", "Muda wa access umeisha. Weka code mpya."));
+                    } else if (needsCode) {
+                        status.setText("Access code inahitajika");
+                        showCodeDialog(item, result.optString("message", "Weka access code ili kuendelea."));
                     } else {
                         addLog("WARNING", "Access imekataliwa; HTTP=" + response);
                         status.setText("Access code haijakubaliwa");
