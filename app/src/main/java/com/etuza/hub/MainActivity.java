@@ -434,23 +434,32 @@ public class MainActivity extends Activity {
                 }
                 JSONArray assets = release.optJSONArray("assets");
                 String apkUrl = "";
+                String deltaUrl = "";
+                String expectedApkSha256 = "";
+                String deltaName = "app-release-from-v" + BuildConfig.VERSION_NAME + ".etp";
                 if (assets != null) {
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject asset = assets.optJSONObject(i);
-                        if (asset != null && "app-release.apk".equalsIgnoreCase(asset.optString("name"))) {
+                        if (asset == null) continue;
+                        String assetName = asset.optString("name", "");
+                        if ("app-release.apk".equalsIgnoreCase(assetName)) {
                             apkUrl = asset.optString("browser_download_url", "");
-                            break;
+                            expectedApkSha256 = asset.optString("digest", "").replace("sha256:", "");
+                        } else if (deltaName.equalsIgnoreCase(assetName)) {
+                            deltaUrl = asset.optString("browser_download_url", "");
                         }
                     }
                 }
                 if (!apkUrl.startsWith("https://")) throw new IOException("APK asset haipo kwenye release " + tag);
+                if (!deltaUrl.startsWith("https://")) deltaUrl = "";
                 String notes = release.optString("body", "").trim();
                 if (notes.isEmpty()) notes = "Maboresho ya utendaji, marekebisho ya hitilafu na masasisho ya ETUZA HUB.";
                 final String finalVersion = version;
                 final String finalNotes = notes;
                 final String finalApkUrl = apkUrl;
+                final String finalDeltaUrl = deltaUrl;
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) showAppUpdateDialog(finalVersion, finalNotes, finalApkUrl);
+                    if (!isFinishing() && !isDestroyed()) showAppUpdateDialog(finalVersion, finalNotes, finalApkUrl, finalDeltaUrl);
                 });
             } catch (Exception e) {
                 addLog("WARNING", "Update check imeshindwa: " + e.getClass().getSimpleName());
@@ -476,7 +485,7 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    private void showAppUpdateDialog(String version, String notes, String apkUrl) {
+    private void showAppUpdateDialog(String version, String notes, String apkUrl, String deltaUrl) {
         long activeId = getPreferences(MODE_PRIVATE).getLong(UPDATE_DOWNLOAD_ID_KEY, -1L);
         if (activeId > 0L) {
             showSavedUpdateProgress(activeId);
@@ -489,7 +498,7 @@ public class MainActivity extends Activity {
             .setTitle("ETUZA HUB • UPDATE")
             .setMessage(message)
             .setNegativeButton("Baadaye", null)
-            .setPositiveButton("UPDATE NOW", (dialog, which) -> startAppUpdateDownload(version, apkUrl))
+            .setPositiveButton(deltaUrl.isEmpty() ? "UPDATE FULL APK" : "UPDATE (DELTA PATCH)", (dialog, which) -> startAppUpdateDownload(version, deltaUrl.isEmpty() ? apkUrl : deltaUrl))
             .show();
     }
 
@@ -498,11 +507,12 @@ public class MainActivity extends Activity {
             if (!apkUrl.startsWith("https://")) throw new IOException("APK URL si salama");
             DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             if (manager == null) throw new IOException("DownloadManager haipatikani");
-            String fileName = "etuza-hub-update-" + safeName(version) + ".apk";
+            boolean isDelta = apkUrl.toLowerCase(java.util.Locale.ROOT).endsWith(".etp");
+            String fileName = "etuza-hub-update-" + safeName(version) + (isDelta ? ".etp" : ".apk");
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(apkUrl));
             request.setTitle("ETUZA HUB v" + version);
             request.setDescription("Inapakua update ya ETUZA HUB. Itaendelea background.");
-            request.setMimeType("application/vnd.android.package-archive");
+            request.setMimeType(isDelta ? "application/octet-stream" : "application/vnd.android.package-archive");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI | DownloadManager.Request.NETWORK_MOBILE);
             request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName);
@@ -620,7 +630,16 @@ public class MainActivity extends Activity {
             DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             Uri apkUri = manager.getUriForDownloadedFile(downloadId);
             if (apkUri == null) {
-                toast("APK haijakamilika kupakuliwa bado.");
+                toast("Update haijakamilika kupakuliwa bado.");
+                return;
+            }
+            String savedVersion = getPreferences(MODE_PRIVATE).getString(UPDATE_VERSION_KEY, "");
+            String savedName = "etuza-hub-update-" + safeName(savedVersion) + ".etp";
+            File deltaFile = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), savedName);
+            if (deltaFile.exists()) {
+                File patchedApk = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "etuza-hub-patched-" + safeName(savedVersion) + ".apk");
+                DeltaUpdate.apply(getPackageCodePath(), deltaFile.getAbsolutePath(), patchedApk.getAbsolutePath());
+                installApkFile(patchedApk);
                 return;
             }
             if (android.os.Build.VERSION.SDK_INT >= 26 &&
@@ -653,6 +672,51 @@ public class MainActivity extends Activity {
         showSavedUpdateProgress(id);
     }
 
+    private void checkReleaseHistory() {
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL endpoint = new URL("https://api.github.com/repos/erickturwa0-netizen/etuza-hub-android/releases?per_page=10");
+                connection = (HttpURLConnection) endpoint.openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                connection.setRequestProperty("User-Agent", "ETUZA-HUB-Android");
+                int code = connection.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException("GitHub HTTP " + code);
+                JSONArray releases = new JSONArray(read(connection.getInputStream()));
+                StringBuilder details = new StringBuilder("Installed: v").append(BuildConfig.VERSION_NAME).append("\n\n");
+                for (int i = 0; i < releases.length(); i++) {
+                    JSONObject item = releases.optJSONObject(i);
+                    if (item == null || item.optBoolean("draft") || item.optBoolean("prerelease")) continue;
+                    details.append(item.optString("tag_name", "Release")).append(" • ")
+                        .append(item.optString("published_at", "").replace("T", " ").replace("Z", " UTC")).append("\n")
+                        .append(item.optString("name", "")).append("\n");
+                    String body = item.optString("body", "").trim();
+                    if (!body.isEmpty()) details.append(body).append("\n");
+                    details.append("\n--------------------\n\n");
+                }
+                String result = details.toString();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    ScrollView scroll = new ScrollView(this);
+                    TextView text = new TextView(this);
+                    text.setText(result);
+                    text.setTextColor(white);
+                    text.setTextSize(13);
+                    text.setPadding(dp(16), dp(12), dp(16), dp(12));
+                    scroll.addView(text);
+                    new AlertDialog.Builder(this).setTitle("ETUZA HUB • RELEASE HISTORY")
+                        .setView(scroll).setPositiveButton("Funga", null)
+                        .setNeutralButton("Fungua GitHub", (d, w) -> startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/erickturwa0-netizen/etuza-hub-android/releases")))).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Imeshindikana kupata release history. Angalia internet."));
+            } finally { if (connection != null) connection.disconnect(); }
+        });
+    }
+
     private void showProfileDialog() {
         String token = SecureTokenStore.get(this);
         String shortDevice = deviceId == null ? "Haijapatikana" :
@@ -682,7 +746,7 @@ public class MainActivity extends Activity {
         box.addView(checkUpdate, new LinearLayout.LayoutParams(-1, dp(48)));
 
         Button releases = new Button(this);
-        releases.setText("OUR RELEASES");
+        releases.setText("RELEASE CHECK");
         releases.setTextColor(white);
         releases.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(45, 67, 57)));
         LinearLayout.LayoutParams releasesP = new LinearLayout.LayoutParams(-1, dp(48));
@@ -703,10 +767,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Funga", null)
             .create();
         checkUpdate.setOnClickListener(v -> { dialog.dismiss(); checkForAppUpdate(true); });
-        releases.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/erickturwa0-netizen/etuza-hub-android/releases"))); }
-            catch (Exception e) { toast("Imeshindikana kufungua releases."); }
-        });
+        releases.setOnClickListener(v -> { dialog.dismiss(); checkReleaseHistory(); });
         logs.setOnClickListener(v -> { dialog.dismiss(); showLogsDialog(); });
         dialog.show();
     }
