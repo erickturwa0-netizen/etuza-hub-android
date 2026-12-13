@@ -39,7 +39,7 @@ def build(base: bytes, target: bytes, output: Path):
             pos += best_len
             add_start = pos
         else:
-            pos += 1
+            pos += STRIDE
     flush_add(len(target))
     with output.open("wb") as raw:
         with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as out:
