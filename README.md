@@ -56,9 +56,9 @@ Optional admin cover images may be stored in the public `hub-covers` bucket. The
 Minimum Android version is Android 6.0 (API 23). The release is one universal APK, not separate ARM-only builds.
 
 
-## Movie requests and admin replies
+## Movie requests, in-app inbox and admin replies
 
 - The Home screen has an **Omba Movie** action. Requests are sent to the ETUZA HUB website backend and appear in **Admin → Movie Requests**.
 - Admins can reply from the website; the app checks for replies while open and also schedules a WorkManager background check (Android's minimum periodic interval is 15 minutes).
-- The app displays Android notifications for new replies. Android 13 and newer require notification permission.
+- The app displays Android notifications for new replies and stores them in the in-app bell inbox with an unread badge. Android 13 and newer require notification permission.
 - Profile includes **Check Update** and **Our Releases**.
