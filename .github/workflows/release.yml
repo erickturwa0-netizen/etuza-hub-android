@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'app/build.gradle'
+      - 'app/src/main/java/**'
+      - 'app/src/main/AndroidManifest.xml'
       - '.github/workflows/release.yml'
       - 'README.md'
   workflow_dispatch:
