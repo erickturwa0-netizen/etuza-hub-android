@@ -1382,7 +1382,7 @@ public class MainActivity extends Activity {
                 JSONObject payload = new JSONObject();
                 payload.put("contentId", item.optString("id"));
                 payload.put("deviceId", deviceId);
-                payload.put("deviceLabel", (Build.MANUFACTURER + " " + Build.MODEL).trim());
+                payload.put("deviceLabel", (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim());
                 payload.put("action", requestedAction == null ? "" : requestedAction);
                 if (savedToken != null) payload.put("deviceToken", savedToken);
                 else payload.put("code", code);
