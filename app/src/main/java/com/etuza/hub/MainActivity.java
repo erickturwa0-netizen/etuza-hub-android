@@ -2264,6 +2264,7 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         bannerHandler.removeCallbacks(bannerAutoSlide);
         downloadHandler.removeCallbacks(updateProgressPoll);
+        downloadHandler.removeCallbacks(movieReplyPoll);
         super.onPause();
     }
     @Override protected void onResume() {
