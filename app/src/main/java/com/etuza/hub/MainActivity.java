@@ -92,10 +92,14 @@ public class MainActivity extends Activity {
     private ScrollView homeScroll;
     private String selectedCategory = "all";
     private String deviceId;
+    private View notificationDot;
     private final Runnable movieReplyPoll = new Runnable() {
         @Override public void run() {
             if (deviceId != null && !isFinishing()) {
-                io.execute(() -> MovieRequestNotifier.checkAndNotify(MainActivity.this, deviceId));
+                io.execute(() -> {
+                    MovieRequestNotifier.checkAndNotify(MainActivity.this, deviceId);
+                    runOnUiThread(() -> refreshMovieNotificationBadge());
+                });
                 downloadHandler.postDelayed(this, 60000L);
             }
         }
@@ -180,6 +184,21 @@ public class MainActivity extends Activity {
         TextView refresh = navIcon("↻", 24);
         top.addView(refresh, new LinearLayout.LayoutParams(dp(42), dp(42)));
         refresh.setOnClickListener(v -> loadCatalog());
+        FrameLayout bellContainer = new FrameLayout(this);
+        LinearLayout.LayoutParams bellP = new LinearLayout.LayoutParams(dp(42), dp(42));
+        bellP.leftMargin = dp(8);
+        top.addView(bellContainer, bellP);
+        TextView bellButton = navIcon("🔔", 18);
+        bellContainer.addView(bellButton, new FrameLayout.LayoutParams(-1, -1));
+        notificationDot = new View(this);
+        notificationDot.setBackground(roundBg(Color.rgb(255, 74, 92), 8));
+        FrameLayout.LayoutParams dotP = new FrameLayout.LayoutParams(dp(9), dp(9), Gravity.TOP | Gravity.RIGHT);
+        dotP.topMargin = dp(5);
+        dotP.rightMargin = dp(5);
+        bellContainer.addView(notificationDot, dotP);
+        notificationDot.setVisibility(View.GONE);
+        bellButton.setOnClickListener(v -> showMovieRepliesDialog());
+
         TextView profileButton = navIcon("◉", 21);
         LinearLayout.LayoutParams profileP = new LinearLayout.LayoutParams(dp(42), dp(42));
         profileP.leftMargin = dp(8);
@@ -690,6 +709,76 @@ public class MainActivity extends Activity {
         });
         logs.setOnClickListener(v -> { dialog.dismiss(); showLogsDialog(); });
         dialog.show();
+    }
+
+
+    private void refreshMovieNotificationBadge() {
+        if (notificationDot == null) return;
+        boolean unread = getPreferences(MODE_PRIVATE).getBoolean("movie_reply_inbox_unread", false);
+        notificationDot.setVisibility(unread ? View.VISIBLE : View.GONE);
+    }
+
+    private void showMovieRepliesDialog() {
+        JSONArray inbox;
+        try {
+            inbox = new JSONArray(getPreferences(MODE_PRIVATE).getString("movie_reply_inbox", "[]"));
+        } catch (Exception e) {
+            inbox = new JSONArray();
+        }
+        LinearLayout entries = new LinearLayout(this);
+        entries.setOrientation(LinearLayout.VERTICAL);
+        entries.setPadding(dp(14), dp(10), dp(14), dp(10));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(entries);
+        if (inbox.length() == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("Bado hujapata majibu ya maombi yako ya movie.");
+            empty.setTextColor(muted);
+            empty.setTextSize(13);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(20), dp(30), dp(20), dp(30));
+            entries.addView(empty);
+        } else {
+            for (int i = inbox.length() - 1; i >= 0; i--) {
+                JSONObject item = inbox.optJSONObject(i);
+                if (item == null) continue;
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setPadding(dp(12), dp(10), dp(12), dp(10));
+                card.setBackground(roundBg(panel, 13));
+                LinearLayout.LayoutParams cardP = new LinearLayout.LayoutParams(-1, -2);
+                cardP.bottomMargin = dp(9);
+                entries.addView(card, cardP);
+                TextView movie = new TextView(this);
+                movie.setText(item.optString("movieTitle", "Movie request"));
+                movie.setTextColor(accent);
+                movie.setTextSize(14);
+                movie.setTypeface(null, 1);
+                card.addView(movie);
+                TextView reply = new TextView(this);
+                reply.setText(item.optString("adminReply", ""));
+                reply.setTextColor(white);
+                reply.setTextSize(13);
+                reply.setPadding(0, dp(6), 0, 0);
+                card.addView(reply);
+                TextView date = new TextView(this);
+                date.setText(item.optString("repliedAt", ""));
+                date.setTextColor(muted);
+                date.setTextSize(10);
+                date.setPadding(0, dp(6), 0, 0);
+                card.addView(date);
+            }
+        }
+        getPreferences(MODE_PRIVATE).edit().putBoolean("movie_reply_inbox_unread", false).apply();
+        refreshMovieNotificationBadge();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Majibu ya Maombi")
+            .setView(scroll)
+            .setPositiveButton("Funga", null)
+            .create();
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, dp(500));
     }
 
     private void showMovieRequestDialog() {
@@ -2271,6 +2360,7 @@ public class MainActivity extends Activity {
         super.onResume();
         downloadHandler.removeCallbacks(movieReplyPoll);
         downloadHandler.post(movieReplyPoll);
+        refreshMovieNotificationBadge();
         if (bannerRow != null && bannerRow.getChildCount() > 1) {
             bannerHandler.removeCallbacks(bannerAutoSlide);
             bannerHandler.postDelayed(bannerAutoSlide, 5000L);
