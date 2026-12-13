@@ -7,7 +7,7 @@ on:
     paths:
       - 'app/build.gradle'
       - 'app/src/main/java/**'
-      - 'app/src/main/AndroidManifest.xml'
+      - 'app/src/main/AndroidManifest.xml'\n      - 'app/src/main/res/**'\n      - 'scripts/**'
       - '.github/workflows/release.yml'
       - 'README.md'
   workflow_dispatch:
@@ -80,12 +80,41 @@ jobs:
           test -n "$VERSION_NAME"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
+      - name: Generate delta patch from previous public release
+        id: delta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -e
+          PREVIOUS_TAG=$(gh release list --repo "$GH_REPO" --limit 1 --json tagName --jq '.[0].tagName' || true)
+          if [ -z "$PREVIOUS_TAG" ]; then
+            echo "No previous release found; this release will provide the full APK only."
+            exit 0
+          fi
+          PREVIOUS_VERSION="${PREVIOUS_TAG#v}"
+          mkdir -p previous
+          if gh release download "$PREVIOUS_TAG" --repo "$GH_REPO" --pattern app-release.apk --dir previous; then
+            PATCH="app/build/outputs/apk/release/app-release-from-v${PREVIOUS_VERSION}.etp"
+            python3 scripts/create_delta.py previous/app-release.apk app/build/outputs/apk/release/app-release.apk "$PATCH"
+            echo "patch=$PATCH" >> "$GITHUB_OUTPUT"
+            echo "previous_version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "Could not download previous APK; full APK fallback remains available."
+          fi
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: etuza-hub-universal-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      - name: Upload delta patch to GitHub Release
+        if: steps.delta.outputs.patch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v${{ steps.version.outputs.name }}" "${{ steps.delta.outputs.patch }}" --repo "${{ github.repository }}" --clobber
 
       - name: Publish GitHub Release
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
