@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Build a compact copy/add patch for ETUZA HUB APKs (ETP1 format)."""
+"""Build a compact copy/add patch for ETUZA HUB APKs (ETP2 format)."""
 import argparse, gzip, hashlib, struct
 from pathlib import Path
 
 BLOCK = 512
 STRIDE = 32
-WINDOW = 32
 
 def build(base: bytes, target: bytes, output: Path):
-    # Index sampled fixed-size blocks from the old APK. Exact block matches
-    # are copied; unmatched target ranges are stored as literal additions.
     index = {}
     for off in range(0, max(0, len(base) - BLOCK + 1), STRIDE):
         key = hashlib.blake2s(base[off:off+BLOCK], digest_size=12).digest()
@@ -45,8 +42,9 @@ def build(base: bytes, target: bytes, output: Path):
     flush_add(len(target))
     with output.open("wb") as raw:
         with gzip.GzipFile(fileobj=raw, mode="wb", compresslevel=9, mtime=0) as out:
-            out.write(b"ETP1")
+            out.write(b"ETP2")
             out.write(hashlib.sha256(target).hexdigest().encode("ascii"))
+            out.write(struct.pack(">Q", len(target)))
             for op in ops:
                 if op[0] == 0:
                     out.write(b"\x00" + struct.pack(">QI", op[1], op[2]))
