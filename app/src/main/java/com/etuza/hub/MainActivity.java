@@ -492,15 +492,18 @@ public class MainActivity extends Activity {
             showSavedUpdateProgress(activeId);
             return;
         }
-        String message = "Toleo jipya: v" + version + "\nToleo lako: v" + BuildConfig.VERSION_NAME +
+        String message = "UPDATE INAHITAJIKA\nToleo jipya: v" + version + "\nToleo lako: v" + BuildConfig.VERSION_NAME +
             "\n\nMAELEZO YA UPDATE\n" + notes +
-            "\n\nPakua update sasa? Download itaendelea hata ukitoka kwenye app.";
-        new AlertDialog.Builder(this)
-            .setTitle("ETUZA HUB • UPDATE")
+            "\n\nLazima usasishe ETUZA HUB kabla ya kuendelea. Download itaanza baada ya kubonyeza UPDATE.";
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("ETUZA HUB • UPDATE MUHIMU")
             .setMessage(message)
-            .setNegativeButton("Baadaye", null)
-            .setPositiveButton(deltaUrl.isEmpty() ? "UPDATE FULL APK" : "UPDATE (DELTA PATCH)", (dialog, which) -> startAppUpdateDownload(version, deltaUrl.isEmpty() ? apkUrl : deltaUrl, apkUrl))
-            .show();
+            .setCancelable(false)
+            .setPositiveButton(deltaUrl.isEmpty() ? "UPDATE FULL APK" : "UPDATE (DELTA PATCH)",
+                (d, which) -> startAppUpdateDownload(version, deltaUrl.isEmpty() ? apkUrl : deltaUrl, apkUrl))
+            .create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
     }
 
     private void startAppUpdateDownload(String version, String apkUrl, String fallbackUrl) {
@@ -559,9 +562,10 @@ public class MainActivity extends Activity {
         updateProgressDialog = new AlertDialog.Builder(this)
             .setTitle("Inapakua Update")
             .setView(content)
-            .setNegativeButton("Endelea background", (d, w) -> { })
             .setPositiveButton("SAKINISHA", (d, w) -> installDownloadedUpdate(downloadId))
             .create();
+        updateProgressDialog.setCancelable(false);
+        updateProgressDialog.setCanceledOnTouchOutside(false);
         updateProgressDialog.setOnDismissListener(d -> {
             downloadHandler.removeCallbacks(updateProgressPoll);
             updateProgressDialog = null;
@@ -640,8 +644,7 @@ public class MainActivity extends Activity {
             File deltaFile = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), savedName);
             if (deltaFile.exists()) {
                 File patchedApk = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "etuza-hub-patched-" + safeName(savedVersion) + ".apk");
-                DeltaUpdate.apply(getPackageCodePath(), deltaFile.getAbsolutePath(), patchedApk.getAbsolutePath());
-                installApkFile(patchedApk);
+                applyDeltaPatchWithProgress(deltaFile, patchedApk);
                 return;
             }
             if (android.os.Build.VERSION.SDK_INT >= 26 &&
@@ -668,6 +671,68 @@ public class MainActivity extends Activity {
                 toast("Imeshindikana kufungua kisakinishi cha Android.");
             }
         }
+    }
+
+    private void applyDeltaPatchWithProgress(File deltaFile, File patchedApk) {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(12), dp(20), dp(12));
+        updateProgressText = new TextView(this);
+        updateProgressText.setText("0% • Inaandaa Delta Patch...");
+        updateProgressText.setTextColor(white);
+        content.addView(updateProgressText);
+        updateProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        updateProgressBar.setMax(100);
+        updateProgressBar.setProgress(0);
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(-1, dp(10));
+        barParams.topMargin = dp(12);
+        content.addView(updateProgressBar, barParams);
+        updateProgressDialog = new AlertDialog.Builder(this)
+            .setTitle("Inasakinisha Delta Patch")
+            .setView(content)
+            .create();
+        updateProgressDialog.setCancelable(false);
+        updateProgressDialog.setCanceledOnTouchOutside(false);
+        updateProgressDialog.show();
+
+        io.execute(() -> {
+            try {
+                DeltaUpdate.apply(getPackageCodePath(), deltaFile.getAbsolutePath(), patchedApk.getAbsolutePath(),
+                    (written, total) -> runOnUiThread(() -> {
+                        if (updateProgressBar == null || updateProgressText == null) return;
+                        int percent = total > 0L ? (int)Math.min(100L, (written * 100L) / total) : 0;
+                        updateProgressBar.setProgress(percent);
+                        updateProgressText.setText(percent + "% • Inatengeneza APK (" +
+                            android.text.format.Formatter.formatShortFileSize(this, written) +
+                            (total > 0L ? " / " + android.text.format.Formatter.formatShortFileSize(this, total) : "") + ")");
+                    }));
+                runOnUiThread(() -> {
+                    if (updateProgressBar != null) updateProgressBar.setProgress(100);
+                    if (updateProgressText != null) updateProgressText.setText("100% • Patch imekamilika. Inafungua kisakinishi...");
+                    if (updateProgressDialog != null && updateProgressDialog.isShowing()) updateProgressDialog.dismiss();
+                    updateProgressDialog = null;
+                    updateProgressBar = null;
+                    updateProgressText = null;
+                    installApkFile(patchedApk);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (updateProgressDialog != null && updateProgressDialog.isShowing()) updateProgressDialog.dismiss();
+                    updateProgressDialog = null;
+                    updateProgressBar = null;
+                    updateProgressText = null;
+                    String fallback = getPreferences(MODE_PRIVATE).getString(UPDATE_FALLBACK_URL_KEY, "");
+                    String version = getPreferences(MODE_PRIVATE).getString(UPDATE_VERSION_KEY, "");
+                    if (fallback.startsWith("https://") && !version.isEmpty()) {
+                        getPreferences(MODE_PRIVATE).edit().remove(UPDATE_DOWNLOAD_ID_KEY).apply();
+                        toast("Delta Patch imeshindwa. Inapakua APK kamili...");
+                        startAppUpdateDownload(version, fallback, "");
+                    } else {
+                        toast("Patch imeshindwa. Tafadhali jaribu tena.");
+                    }
+                });
+            }
+        });
     }
 
     private void installApkFile(File apkFile) {
