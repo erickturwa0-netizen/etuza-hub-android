@@ -59,6 +59,7 @@ public class MainActivity extends Activity {
     private static final String OFFLINE_DOWNLOADS_KEY = "offline_movie_downloads";
     private static final String UPDATE_DOWNLOAD_ID_KEY = "app_update_download_id";
     private static final String UPDATE_VERSION_KEY = "app_update_version";
+    private static final String UPDATE_FALLBACK_URL_KEY = "app_update_fallback_url";
     private AlertDialog updateProgressDialog;
     private ProgressBar updateProgressBar;
     private TextView updateProgressText;
@@ -498,11 +499,11 @@ public class MainActivity extends Activity {
             .setTitle("ETUZA HUB • UPDATE")
             .setMessage(message)
             .setNegativeButton("Baadaye", null)
-            .setPositiveButton(deltaUrl.isEmpty() ? "UPDATE FULL APK" : "UPDATE (DELTA PATCH)", (dialog, which) -> startAppUpdateDownload(version, deltaUrl.isEmpty() ? apkUrl : deltaUrl))
+            .setPositiveButton(deltaUrl.isEmpty() ? "UPDATE FULL APK" : "UPDATE (DELTA PATCH)", (dialog, which) -> startAppUpdateDownload(version, deltaUrl.isEmpty() ? apkUrl : deltaUrl, apkUrl))
             .show();
     }
 
-    private void startAppUpdateDownload(String version, String apkUrl) {
+    private void startAppUpdateDownload(String version, String apkUrl, String fallbackUrl) {
         try {
             if (!apkUrl.startsWith("https://")) throw new IOException("APK URL si salama");
             DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
@@ -520,6 +521,7 @@ public class MainActivity extends Activity {
             getPreferences(MODE_PRIVATE).edit()
                 .putLong(UPDATE_DOWNLOAD_ID_KEY, id)
                 .putString(UPDATE_VERSION_KEY, version)
+                .putString(UPDATE_FALLBACK_URL_KEY, fallbackUrl == null ? "" : fallbackUrl)
                 .apply();
             addLog("INFO", "APK update download imeanzishwa: v" + version + "; id=" + id);
             showSavedUpdateProgress(id);
@@ -655,8 +657,16 @@ public class MainActivity extends Activity {
             install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(install);
         } catch (Exception e) {
-            addLog("ERROR", "APK installer haikufunguka: " + e.getClass().getSimpleName());
-            toast("Imeshindikana kufungua kisakinishi cha Android.");
+            String fallback = getPreferences(MODE_PRIVATE).getString(UPDATE_FALLBACK_URL_KEY, "");
+            String version = getPreferences(MODE_PRIVATE).getString(UPDATE_VERSION_KEY, "");
+            if (fallback.startsWith("https://") && !version.isEmpty()) {
+                getPreferences(MODE_PRIVATE).edit().remove(UPDATE_DOWNLOAD_ID_KEY).apply();
+                toast("Patch haikufaa. Inahamia kupakua APK kamili...");
+                startAppUpdateDownload(version, fallback, "");
+            } else {
+                addLog("ERROR", "APK installer haikufunguka: " + e.getClass().getSimpleName());
+                toast("Imeshindikana kufungua kisakinishi cha Android.");
+            }
         }
     }
 
