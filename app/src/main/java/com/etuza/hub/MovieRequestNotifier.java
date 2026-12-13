@@ -26,6 +26,8 @@ public final class MovieRequestNotifier {
     private static final String CHANNEL_ID = "etuza_movie_replies";
     private static final String PREFS = "MainActivity";
     private static final String SEEN_KEY = "movie_reply_notification_ids";
+    private static final String INBOX_KEY = "movie_reply_inbox";
+    private static final String UNREAD_KEY = "movie_reply_inbox_unread";
 
     private MovieRequestNotifier() { }
 
@@ -51,7 +53,9 @@ public final class MovieRequestNotifier {
 
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             Set<String> seen = new HashSet<>(prefs.getStringSet(SEEN_KEY, new HashSet<>()));
+            JSONArray inbox = new JSONArray(prefs.getString(INBOX_KEY, "[]"));
             JSONArray ackIds = new JSONArray();
+            boolean addedNewReply = false;
             for (int i = 0; i < replies.length(); i++) {
                 JSONObject reply = replies.optJSONObject(i);
                 if (reply == null) continue;
@@ -61,6 +65,18 @@ public final class MovieRequestNotifier {
                 if (seen.contains(id)) continue;
                 String movie = reply.optString("movieTitle", "Movie request");
                 String message = reply.optString("adminReply", "Admin amejibu ombi lako.");
+                JSONObject saved = new JSONObject();
+                saved.put("id", id);
+                saved.put("movieTitle", movie);
+                saved.put("adminReply", message);
+                saved.put("repliedAt", reply.optString("repliedAt", ""));
+                inbox.put(saved);
+                while (inbox.length() > 30) {
+                    JSONArray trimmed = new JSONArray();
+                    for (int j = 1; j < inbox.length(); j++) trimmed.put(inbox.get(j));
+                    inbox = trimmed;
+                }
+                addedNewReply = true;
                 if (message.length() > 180) message = message.substring(0, 177) + "...";
                 Intent open = new Intent(context, MainActivity.class);
                 open.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -69,7 +85,7 @@ public final class MovieRequestNotifier {
                 Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                     ? new Notification.Builder(context, CHANNEL_ID)
                     : new Notification.Builder(context);
-                builder.setSmallIcon(android.R.drawable.ic_dialog_info)
+                builder.setSmallIcon(android.R.drawable.ic_popup_reminder)
                     .setContentTitle("ETUZA HUB • Jibu la ombi")
                     .setContentText(movie + ": " + message)
                     .setStyle(new Notification.BigTextStyle().bigText(movie + "\n" + message))
@@ -80,7 +96,11 @@ public final class MovieRequestNotifier {
                 manager.notify(id.hashCode(), builder.build());
                 seen.add(id);
             }
-            prefs.edit().putStringSet(SEEN_KEY, seen).apply();
+            SharedPreferences.Editor editor = prefs.edit()
+                .putStringSet(SEEN_KEY, seen)
+                .putString(INBOX_KEY, inbox.toString());
+            if (addedNewReply) editor.putBoolean(UNREAD_KEY, true);
+            editor.apply();
             if (ackIds.length() > 0) acknowledge(deviceId, ackIds);
             return true;
         } catch (Exception e) {
