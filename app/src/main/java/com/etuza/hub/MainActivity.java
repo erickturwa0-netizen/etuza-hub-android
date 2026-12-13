@@ -660,6 +660,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void installApkFile(File apkFile) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                toast("Ruhusu ETUZA HUB kusakinisha update kwenye Settings.");
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())));
+                return;
+            }
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(this,
+                getPackageName() + ".fileprovider", apkFile);
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+        } catch (Exception e) {
+            addLog("ERROR", "Delta APK installer failed: " + e.getClass().getSimpleName());
+            toast("Patch imekamilika lakini installer haikufunguka.");
+        }
+    }
+
     private void resumeAppUpdateUi() {
         android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
         String targetVersion = prefs.getString(UPDATE_VERSION_KEY, "");
