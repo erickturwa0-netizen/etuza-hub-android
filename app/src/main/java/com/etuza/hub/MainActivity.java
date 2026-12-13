@@ -45,6 +45,12 @@ import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
 
 public class MainActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -86,6 +92,14 @@ public class MainActivity extends Activity {
     private ScrollView homeScroll;
     private String selectedCategory = "all";
     private String deviceId;
+    private final Runnable movieReplyPoll = new Runnable() {
+        @Override public void run() {
+            if (deviceId != null && !isFinishing()) {
+                io.execute(() -> MovieRequestNotifier.checkAndNotify(MainActivity.this, deviceId));
+                downloadHandler.postDelayed(this, 60000L);
+            }
+        }
+    };
 
     private int bg = Color.rgb(5, 19, 13);
     private int panel = Color.rgb(9, 33, 23);
@@ -121,6 +135,8 @@ public class MainActivity extends Activity {
         buildHome();
         loadCatalog();
         checkForAppUpdate(false);
+        requestMovieNotificationPermission();
+        scheduleMovieReplyWorker();
     }
 
     private void buildHome() {
@@ -240,6 +256,18 @@ public class MainActivity extends Activity {
         addCategory("Android Games", "android_game");
         addCategory("PC Games", "pc_game");
         addCategory("Files", "file");
+
+        TextView requestMovie = new TextView(this);
+        requestMovie.setText("＋  OMBA MOVIE / FILAMU");
+        requestMovie.setTextColor(Color.rgb(8, 13, 22));
+        requestMovie.setTextSize(13);
+        requestMovie.setTypeface(null, 1);
+        requestMovie.setGravity(Gravity.CENTER);
+        requestMovie.setBackground(roundBg(accent, 14));
+        LinearLayout.LayoutParams requestMovieP = new LinearLayout.LayoutParams(-1, dp(46));
+        requestMovieP.topMargin = dp(14);
+        content.addView(requestMovie, requestMovieP);
+        requestMovie.setOnClickListener(v -> showMovieRequestDialog());
 
         status = new TextView(this);
         status.setText("Inaunganisha na ETUZA HUB...");
@@ -625,17 +653,152 @@ public class MainActivity extends Activity {
             "Access: " + ((token != null && !token.isEmpty()) ? "Imethibitishwa" : "Haijawekwa"));
         details.setTextColor(muted);
         details.setTextSize(13);
-        details.setPadding(0, dp(10), 0, dp(12));
+        details.setPadding(0, dp(10), 0, dp(14));
         box.addView(details);
+
+        Button checkUpdate = new Button(this);
+        checkUpdate.setText("CHECK UPDATE");
+        checkUpdate.setTextColor(white);
+        checkUpdate.setBackgroundTintList(android.content.res.ColorStateList.valueOf(accent));
+        box.addView(checkUpdate, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        Button releases = new Button(this);
+        releases.setText("OUR RELEASES");
+        releases.setTextColor(white);
+        releases.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(45, 67, 57)));
+        LinearLayout.LayoutParams releasesP = new LinearLayout.LayoutParams(-1, dp(48));
+        releasesP.topMargin = dp(8);
+        box.addView(releases, releasesP);
+
+        Button logs = new Button(this);
+        logs.setText("APP LOGS");
+        logs.setTextColor(white);
+        logs.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(45, 67, 57)));
+        LinearLayout.LayoutParams logsP = new LinearLayout.LayoutParams(-1, dp(48));
+        logsP.topMargin = dp(8);
+        box.addView(logs, logsP);
+
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Profile")
             .setView(box)
             .setPositiveButton("Funga", null)
-            .setNegativeButton("Angalia Update", (d, w) -> checkForAppUpdate(true))
-            .setNeutralButton("Fungua Logs", (d, w) -> showLogsDialog())
             .create();
+        checkUpdate.setOnClickListener(v -> { dialog.dismiss(); checkForAppUpdate(true); });
+        releases.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/erickturwa0-netizen/etuza-hub-android/releases"))); }
+            catch (Exception e) { toast("Imeshindikana kufungua releases."); }
+        });
+        logs.setOnClickListener(v -> { dialog.dismiss(); showLogsDialog(); });
         dialog.show();
     }
+
+    private void showMovieRequestDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        TextView hint = new TextView(this);
+        hint.setText("Andika jina la movie unayotaka tuiongeze ETUZA HUB.");
+        hint.setTextColor(muted);
+        hint.setTextSize(13);
+        box.addView(hint);
+        EditText title = new EditText(this);
+        title.setSingleLine(true);
+        title.setHint("Jina la movie");
+        title.setHintTextColor(muted);
+        title.setTextColor(white);
+        title.setPadding(dp(12), 0, dp(12), 0);
+        title.setBackground(roundBg(panel, 12));
+        LinearLayout.LayoutParams titleP = new LinearLayout.LayoutParams(-1, dp(48));
+        titleP.topMargin = dp(12);
+        box.addView(title, titleP);
+        EditText details = new EditText(this);
+        details.setHint("Maelezo zaidi (hiari)");
+        details.setHintTextColor(muted);
+        details.setTextColor(white);
+        details.setGravity(Gravity.TOP);
+        details.setMinLines(3);
+        details.setMaxLines(4);
+        details.setPadding(dp(12), dp(10), dp(12), dp(10));
+        details.setBackground(roundBg(panel, 12));
+        LinearLayout.LayoutParams detailsP = new LinearLayout.LayoutParams(-1, dp(96));
+        detailsP.topMargin = dp(10);
+        box.addView(details, detailsP);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Omba Movie")
+            .setView(box)
+            .setNegativeButton("Ghairi", null)
+            .setPositiveButton("TUMA OMBI", null)
+            .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String movieTitle = title.getText().toString().trim();
+            String extra = details.getText().toString().trim();
+            if (movieTitle.length() < 2) { title.setError("Weka jina la movie"); return; }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            sendMovieRequest(movieTitle, extra, dialog);
+        }));
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -2);
+    }
+
+    private void sendMovieRequest(String movieTitle, String details, AlertDialog dialog) {
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL endpoint = new URL("https://etuza-hub-v2.vercel.app/api/mobile/movie-requests");
+                connection = (HttpURLConnection) endpoint.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Accept", "application/json");
+                JSONObject payload = new JSONObject();
+                payload.put("deviceId", deviceId);
+                payload.put("movieTitle", movieTitle);
+                payload.put("details", details);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                }
+                int code = connection.getResponseCode();
+                String response = read(code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream());
+                JSONObject result = new JSONObject(response);
+                if (code < 200 || code >= 300) throw new IOException(result.optString("error", "Ombi halijatumwa."));
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        dialog.dismiss();
+                        toast("Ombi lako limetumwa! Jibu likifika utaarifiwa kwa notification.");
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (!isFinishing()) {
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                        toast("Ombi halikutumwa. Angalia internet kisha ujaribu tena.");
+                    }
+                });
+                addLog("ERROR", "Movie request failed: " + e.getClass().getSimpleName());
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private void requestMovieNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7210);
+        }
+    }
+
+    private void scheduleMovieReplyWorker() {
+        if (deviceId == null) return;
+        androidx.work.Data input = new androidx.work.Data.Builder().putString("device_id", deviceId).build();
+        Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
+        PeriodicWorkRequest work = new PeriodicWorkRequest.Builder(MovieRequestWorker.class, 15, TimeUnit.MINUTES)
+            .setConstraints(constraints).setInputData(input).build();
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork("etuza-movie-replies", ExistingPeriodicWorkPolicy.KEEP, work);
+    }
+
 
     private void showLogsDialog() {
         JSONArray logs;
@@ -2105,6 +2268,8 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        downloadHandler.removeCallbacks(movieReplyPoll);
+        downloadHandler.post(movieReplyPoll);
         if (bannerRow != null && bannerRow.getChildCount() > 1) {
             bannerHandler.removeCallbacks(bannerAutoSlide);
             bannerHandler.postDelayed(bannerAutoSlide, 5000L);
@@ -2113,6 +2278,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         bannerHandler.removeCallbacksAndMessages(null);
+        downloadHandler.removeCallbacks(movieReplyPoll);
         playerHandler.removeCallbacksAndMessages(null);
         downloadHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
