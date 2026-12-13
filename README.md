@@ -4,7 +4,14 @@ Android client for the ETUZA HUB module inside the ETUZA TUNNEL PLUS admin syste
 
 ## Build and releases
 
-The GitHub Actions workflow at `.github/workflows/release.yml` builds a signed APK on pushes to `main`, uploads it as a workflow artifact, and publishes a GitHub Release when a version tag such as `v1.0.0` is pushed. It also supports manual runs from Actions.
+The GitHub Actions workflow at `.github/workflows/release.yml` builds one signed universal APK on pushes to `main`, uploads it as a workflow artifact, and publishes a GitHub Release. It also supports manual runs from Actions.
+
+The universal APK supports:
+- ARMv7 / ARM32 (`armeabi-v7a`)
+- ARM64 (`arm64-v8a`)
+- x86_64 (`x86_64`)
+
+ARMv7 and ARM32 refer to the same 32-bit ARM ABI; they are not separate APK targets. The app is currently Java-only and contains no native CPU-specific libraries, so Android can run the same APK on all listed CPU architectures. ABI-specific APK splitting is explicitly disabled, and the release workflow checks native-library ABI coverage if native libraries are introduced later.
 
 Required repository Actions secrets:
 
@@ -46,4 +53,4 @@ Optional admin cover images may be stored in the public `hub-covers` bucket. The
 
 ## Android compatibility
 
-The app is native Java with no native CPU-specific libraries, so the APK is not restricted to ARMv7 or ARM64 by an NDK ABI split. Minimum Android version is Android 6.0 (API 23).
+Minimum Android version is Android 6.0 (API 23). The release is one universal APK, not separate ARM-only builds.
