@@ -3,6 +3,7 @@ package com.etuza.hub;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.database.Cursor;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
@@ -50,6 +51,16 @@ public class MainActivity extends Activity {
     private final Handler playerHandler = new Handler(Looper.getMainLooper());
     private final Handler downloadHandler = new Handler(Looper.getMainLooper());
     private static final String OFFLINE_DOWNLOADS_KEY = "offline_movie_downloads";
+    private static final String UPDATE_DOWNLOAD_ID_KEY = "app_update_download_id";
+    private static final String UPDATE_VERSION_KEY = "app_update_version";
+    private AlertDialog updateProgressDialog;
+    private ProgressBar updateProgressBar;
+    private TextView updateProgressText;
+    private final Runnable updateProgressPoll = new Runnable() {
+        @Override public void run() {
+            refreshUpdateDownloadProgress();
+        }
+    };
     private static final int REQUEST_STORAGE_PERMISSION = 7201;
     private PendingMovieDownload pendingMovieDownload;
     private final ArrayList<JSONObject> items = new ArrayList<>();
@@ -109,6 +120,7 @@ public class MainActivity extends Activity {
         }
         buildHome();
         loadCatalog();
+        checkForAppUpdate(false);
     }
 
     private void buildHome() {
@@ -349,6 +361,245 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
+
+    // Checks the public GitHub latest-release endpoint. APK downloads themselves are
+    // delegated to Android DownloadManager so they survive Activity/process shutdown.
+    private void checkForAppUpdate(boolean manual) {
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL endpoint = new URL("https://api.github.com/repos/erickturwa0-netizen/etuza-hub-android/releases/latest");
+                connection = (HttpURLConnection) endpoint.openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                connection.setRequestProperty("User-Agent", "ETUZA-HUB-Android");
+                int response = connection.getResponseCode();
+                if (response < 200 || response >= 300) throw new IOException("GitHub HTTP " + response);
+                JSONObject release = new JSONObject(read(connection.getInputStream()));
+                String tag = release.optString("tag_name", "").trim();
+                String version = tag.startsWith("v") ? tag.substring(1) : tag;
+                if (version.isEmpty() || compareAppVersions(version, BuildConfig.VERSION_NAME) <= 0) {
+                    runOnUiThread(() -> {
+                        if (manual && !isFinishing()) toast("ETUZA HUB tayari iko kwenye toleo jipya.");
+                    });
+                    return;
+                }
+                JSONArray assets = release.optJSONArray("assets");
+                String apkUrl = "";
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject asset = assets.optJSONObject(i);
+                        if (asset != null && "app-release.apk".equalsIgnoreCase(asset.optString("name"))) {
+                            apkUrl = asset.optString("browser_download_url", "");
+                            break;
+                        }
+                    }
+                }
+                if (!apkUrl.startsWith("https://")) throw new IOException("APK asset haipo kwenye release " + tag);
+                String notes = release.optString("body", "").trim();
+                if (notes.isEmpty()) notes = "Maboresho ya utendaji, marekebisho ya hitilafu na masasisho ya ETUZA HUB.";
+                final String finalVersion = version;
+                final String finalNotes = notes;
+                final String finalApkUrl = apkUrl;
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) showAppUpdateDialog(finalVersion, finalNotes, finalApkUrl);
+                });
+            } catch (Exception e) {
+                addLog("WARNING", "Update check imeshindwa: " + e.getClass().getSimpleName());
+                if (manual) runOnUiThread(() -> {
+                    if (!isFinishing()) toast("Imeshindikana kuangalia update. Jaribu tena ukiwa na internet.");
+                });
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private int compareAppVersions(String latest, String current) {
+        String[] a = latest.replaceFirst("^[vV]", "").split("[.-]");
+        String[] b = current.replaceFirst("^[vV]", "").split("[.-]");
+        int count = Math.max(a.length, b.length);
+        for (int i = 0; i < count; i++) {
+            int av = 0, bv = 0;
+            try { if (i < a.length) av = Integer.parseInt(a[i].replaceAll("[^0-9].*$", "")); } catch (Exception ignored) { }
+            try { if (i < b.length) bv = Integer.parseInt(b[i].replaceAll("[^0-9].*$", "")); } catch (Exception ignored) { }
+            if (av != bv) return Integer.compare(av, bv);
+        }
+        return 0;
+    }
+
+    private void showAppUpdateDialog(String version, String notes, String apkUrl) {
+        long activeId = getPreferences(MODE_PRIVATE).getLong(UPDATE_DOWNLOAD_ID_KEY, -1L);
+        if (activeId > 0L) {
+            showSavedUpdateProgress(activeId);
+            return;
+        }
+        String message = "Toleo jipya: v" + version + "\nToleo lako: v" + BuildConfig.VERSION_NAME +
+            "\n\nMAELEZO YA UPDATE\n" + notes +
+            "\n\nPakua update sasa? Download itaendelea hata ukitoka kwenye app.";
+        new AlertDialog.Builder(this)
+            .setTitle("ETUZA HUB • UPDATE")
+            .setMessage(message)
+            .setNegativeButton("Baadaye", null)
+            .setPositiveButton("UPDATE NOW", (dialog, which) -> startAppUpdateDownload(version, apkUrl))
+            .show();
+    }
+
+    private void startAppUpdateDownload(String version, String apkUrl) {
+        try {
+            if (!apkUrl.startsWith("https://")) throw new IOException("APK URL si salama");
+            DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager == null) throw new IOException("DownloadManager haipatikani");
+            String fileName = "etuza-hub-update-" + safeName(version) + ".apk";
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(apkUrl));
+            request.setTitle("ETUZA HUB v" + version);
+            request.setDescription("Inapakua update ya ETUZA HUB. Itaendelea background.");
+            request.setMimeType("application/vnd.android.package-archive");
+            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI | DownloadManager.Request.NETWORK_MOBILE);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fileName);
+            long id = manager.enqueue(request);
+            getPreferences(MODE_PRIVATE).edit()
+                .putLong(UPDATE_DOWNLOAD_ID_KEY, id)
+                .putString(UPDATE_VERSION_KEY, version)
+                .apply();
+            addLog("INFO", "APK update download imeanzishwa: v" + version + "; id=" + id);
+            showSavedUpdateProgress(id);
+        } catch (Exception e) {
+            addLog("ERROR", "APK update download haikuanza: " + e.getClass().getSimpleName());
+            toast("Imeshindikana kuanzisha update. Jaribu tena.");
+        }
+    }
+
+    private void showSavedUpdateProgress(long downloadId) {
+        if (isFinishing() || isDestroyed()) return;
+        if (updateProgressDialog != null && updateProgressDialog.isShowing()) {
+            refreshUpdateDownloadProgress();
+            return;
+        }
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(12), dp(20), dp(8));
+        TextView heading = new TextView(this);
+        String version = getPreferences(MODE_PRIVATE).getString(UPDATE_VERSION_KEY, "");
+        heading.setText("ETUZA HUB v" + version);
+        heading.setTextColor(white);
+        heading.setTextSize(16);
+        heading.setTypeface(null, 1);
+        content.addView(heading);
+        updateProgressText = new TextView(this);
+        updateProgressText.setText("Inaandaa download...");
+        updateProgressText.setTextColor(muted);
+        updateProgressText.setPadding(0, dp(12), 0, dp(8));
+        content.addView(updateProgressText);
+        updateProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        updateProgressBar.setMax(100);
+        updateProgressBar.setProgress(0);
+        content.addView(updateProgressBar, new LinearLayout.LayoutParams(-1, dp(8)));
+        updateProgressDialog = new AlertDialog.Builder(this)
+            .setTitle("Inapakua Update")
+            .setView(content)
+            .setNegativeButton("Endelea background", (d, w) -> { })
+            .setPositiveButton("SAKINISHA", (d, w) -> installDownloadedUpdate(downloadId))
+            .create();
+        updateProgressDialog.setOnDismissListener(d -> {
+            downloadHandler.removeCallbacks(updateProgressPoll);
+            updateProgressDialog = null;
+            updateProgressBar = null;
+            updateProgressText = null;
+        });
+        updateProgressDialog.show();
+        updateProgressDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        refreshUpdateDownloadProgress();
+    }
+
+    private void refreshUpdateDownloadProgress() {
+        if (updateProgressDialog == null || !updateProgressDialog.isShowing()) return;
+        long id = getPreferences(MODE_PRIVATE).getLong(UPDATE_DOWNLOAD_ID_KEY, -1L);
+        if (id <= 0L) return;
+        DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        Cursor cursor = null;
+        try {
+            cursor = manager.query(new DownloadManager.Query().setFilterById(id));
+            if (cursor == null || !cursor.moveToFirst()) {
+                updateProgressText.setText("Download haipatikani. Angalia notification za simu.");
+                return;
+            }
+            int statusColumn = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS);
+            int statusValue = cursor.getInt(statusColumn);
+            long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+            long downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+            if (statusValue == DownloadManager.STATUS_SUCCESSFUL) {
+                updateProgressBar.setProgress(100);
+                updateProgressText.setText("100% • Download imekamilika. Bonyeza SAKINISHA kuendelea.");
+                updateProgressDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                downloadHandler.removeCallbacks(updateProgressPoll);
+                return;
+            }
+            if (statusValue == DownloadManager.STATUS_FAILED) {
+                int reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                updateProgressText.setText("Download imeshindwa (code " + reason + "). Unaweza kujaribu tena.");
+                updateProgressDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                downloadHandler.removeCallbacks(updateProgressPoll);
+                getPreferences(MODE_PRIVATE).edit().remove(UPDATE_DOWNLOAD_ID_KEY).remove(UPDATE_VERSION_KEY).apply();
+                return;
+            }
+            if (total > 0L) {
+                int percent = (int) Math.min(100L, (downloaded * 100L) / total);
+                updateProgressBar.setProgress(percent);
+                updateProgressText.setText(percent + "% • " + android.text.format.Formatter.formatShortFileSize(this, downloaded) +
+                    " / " + android.text.format.Formatter.formatShortFileSize(this, total));
+            } else {
+                updateProgressText.setText("Inapakua... " + android.text.format.Formatter.formatShortFileSize(this, downloaded));
+            }
+            if (statusValue == DownloadManager.STATUS_PAUSED) {
+                updateProgressText.setText(updateProgressText.getText() + "\nImesimama kwa muda; Android itajaribu kuendelea.");
+            }
+            updateProgressDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            downloadHandler.removeCallbacks(updateProgressPoll);
+            downloadHandler.postDelayed(updateProgressPoll, 700L);
+        } catch (Exception e) {
+            updateProgressText.setText("Inasoma maendeleo ya download...");
+            downloadHandler.removeCallbacks(updateProgressPoll);
+            downloadHandler.postDelayed(updateProgressPoll, 1200L);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+    }
+
+    private void installDownloadedUpdate(long downloadId) {
+        try {
+            DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            Uri apkUri = manager.getUriForDownloadedFile(downloadId);
+            if (apkUri == null) {
+                toast("APK haijakamilika kupakuliwa bado.");
+                return;
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 26 &&
+                    !getPackageManager().canRequestPackageInstalls()) {
+                toast("Ruhusu ETUZA HUB kusakinisha update kwenye ukurasa unaofunguka.");
+                Intent permission = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+                startActivity(permission);
+                return;
+            }
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+        } catch (Exception e) {
+            addLog("ERROR", "APK installer haikufunguka: " + e.getClass().getSimpleName());
+            toast("Imeshindikana kufungua kisakinishi cha Android.");
+        }
+    }
+
+    private void resumeAppUpdateUi() {
+        long id = getPreferences(MODE_PRIVATE).getLong(UPDATE_DOWNLOAD_ID_KEY, -1L);
+        if (id <= 0L) return;
+        showSavedUpdateProgress(id);
+    }
+
     private void showProfileDialog() {
         String token = SecureTokenStore.get(this);
         String shortDevice = deviceId == null ? "Haijapatikana" :
@@ -374,6 +625,7 @@ public class MainActivity extends Activity {
             .setTitle("Profile")
             .setView(box)
             .setPositiveButton("Funga", null)
+            .setNegativeButton("Angalia Update", (d, w) -> checkForAppUpdate(true))
             .setNeutralButton("Fungua Logs", (d, w) -> showLogsDialog())
             .create();
         dialog.show();
@@ -1842,6 +2094,7 @@ public class MainActivity extends Activity {
     private int dp(int n) { return (int)(n * getResources().getDisplayMetrics().density + 0.5f); }
     @Override protected void onPause() {
         bannerHandler.removeCallbacks(bannerAutoSlide);
+        downloadHandler.removeCallbacks(updateProgressPoll);
         super.onPause();
     }
     @Override protected void onResume() {
@@ -1850,6 +2103,7 @@ public class MainActivity extends Activity {
             bannerHandler.removeCallbacks(bannerAutoSlide);
             bannerHandler.postDelayed(bannerAutoSlide, 5000L);
         }
+        resumeAppUpdateUi();
     }
     @Override protected void onDestroy() {
         bannerHandler.removeCallbacksAndMessages(null);
