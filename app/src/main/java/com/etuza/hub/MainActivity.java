@@ -595,7 +595,13 @@ public class MainActivity extends Activity {
     }
 
     private void resumeAppUpdateUi() {
-        long id = getPreferences(MODE_PRIVATE).getLong(UPDATE_DOWNLOAD_ID_KEY, -1L);
+        android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        String targetVersion = prefs.getString(UPDATE_VERSION_KEY, "");
+        if (!targetVersion.isEmpty() && compareAppVersions(BuildConfig.VERSION_NAME, targetVersion) >= 0) {
+            prefs.edit().remove(UPDATE_DOWNLOAD_ID_KEY).remove(UPDATE_VERSION_KEY).apply();
+            return;
+        }
+        long id = prefs.getLong(UPDATE_DOWNLOAD_ID_KEY, -1L);
         if (id <= 0L) return;
         showSavedUpdateProgress(id);
     }
