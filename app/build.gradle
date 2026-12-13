@@ -10,8 +10,8 @@ android {
         applicationId 'com.etuza.hub'
         minSdk 23
         targetSdk 35
-        versionCode 11
-        versionName '1.1.0' // Universal APK: ARMv7/ARM32, ARM64 and x86_64
+        versionCode 12
+        versionName '1.2.0' // Universal APK: ARMv7/ARM32, ARM64 and x86_64
         // Set this after the HUB API routes are implemented in the admin backend.
         buildConfigField 'String', 'HUB_API_BASE_URL', '"https://vfdiuratrukfsubwldaq.supabase.co/functions/v1/hub-api"'
         buildConfigField 'String', 'HUB_API_KEY', '"sb_publishable_t_cOZ0Z0Z9QlIRQF-2YaLA_xJvLHxc8"'
