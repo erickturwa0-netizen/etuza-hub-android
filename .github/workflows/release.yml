@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'app/build.gradle'
+      - '.github/workflows/release.yml'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
@@ -44,13 +46,30 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > app/signing/etuza-hub-release.jks
           test -s app/signing/etuza-hub-release.jks
 
-      - name: Build signed release APK
+      - name: Build signed universal release APK
         env:
           ETUZA_KEYSTORE_PATH: signing/etuza-hub-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle --no-daemon :app:assembleRelease
+
+      - name: Verify universal APK ABI coverage
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          ABIS=$(unzip -Z1 "$APK" | awk -F/ '$1 == "lib" && NF >= 3 { print $2 }' | sort -u)
+          if [ -z "$ABIS" ]; then
+            echo "No native .so libraries found: Java-only APK is architecture-neutral."
+          else
+            for ABI in armeabi-v7a arm64-v8a x86_64; do
+              echo "$ABIS" | grep -qx "$ABI" || {
+                echo "Missing required ABI: $ABI"
+                exit 1
+              }
+            done
+            echo "Native libraries cover ARMv7/ARM32, ARM64 and x86_64."
+          fi
 
       - name: Read app version
         id: version
@@ -62,7 +81,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: etuza-hub-apk
+          name: etuza-hub-universal-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
