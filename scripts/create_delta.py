@@ -3,8 +3,8 @@
 import argparse, gzip, hashlib, struct
 from pathlib import Path
 
-BLOCK = 4096
-STRIDE = 1024
+BLOCK = 512
+STRIDE = 32
 WINDOW = 32
 
 def build(base: bytes, target: bytes, output: Path):
@@ -14,6 +14,8 @@ def build(base: bytes, target: bytes, output: Path):
     for off in range(0, max(0, len(base) - BLOCK + 1), STRIDE):
         key = hashlib.blake2s(base[off:off+BLOCK], digest_size=12).digest()
         index.setdefault(key, []).append(off)
+        if len(index[key]) > 12:
+            index[key].pop()
     ops = []
     pos = 0
     add_start = 0
